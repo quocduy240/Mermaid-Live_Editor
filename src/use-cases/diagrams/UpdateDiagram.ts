@@ -1,5 +1,5 @@
 // src/use-cases/diagrams/UpdateDiagram.ts
-import type { Diagram, DiagramDraft } from '../../domain/Diagram';
+import { normalizeProjectKey, normalizeTags, type Diagram, type DiagramDraft } from '../../domain/Diagram';
 import { DiagramNotFoundError } from '../../domain/errors';
 import { Slug } from '../../domain/Slug';
 import type { BlobStore, Clock, DiagramCache, DiagramRepository } from '../ports';
@@ -31,6 +31,8 @@ export class UpdateDiagram {
       config: draft.config,
       rough: draft.rough,
       ...(draft.diagramType ? { diagramType: draft.diagramType } : {}),
+      projectKey: draft.projectKey !== undefined ? normalizeProjectKey(draft.projectKey) : existing.projectKey,
+      tags: draft.tags !== undefined ? normalizeTags(draft.tags) : existing.tags,
       svgKey: keys.svgKey ?? existing.svgKey,
       pngKey: keys.pngKey ?? existing.pngKey,
       ogKey: keys.ogKey ?? existing.ogKey,

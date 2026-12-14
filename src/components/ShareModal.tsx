@@ -90,7 +90,7 @@ export function ShareModal({
     if (format === 'iframe') {
       return `<iframe src="${embedUrl}" width="${width}" height="${height}" style="border: 1px solid #e2e8f0; border-radius: 8px;" sandbox="allow-scripts allow-same-origin" loading="lazy"></iframe>`;
     }
-    return `<pre class="mermaid">\n${code.trim()}\n</pre>\n<script type="module">\n  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';\n  mermaid.initialize({ startOnLoad: true, theme: '${theme}', look: '${look}' });\n</script>`;
+    return `<pre class="mermaid">\n${code.trim()}\n</pre>\n<script type="module">\n  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@12/dist/mermaid.esm.min.mjs';\n  mermaid.initialize({ startOnLoad: true, theme: '${theme}', look: '${look}' });\n</script>`;
   }, [format, embedUrl, width, height, code, theme, look]);
 
   if (!open) return null;
@@ -200,6 +200,8 @@ export function ShareModal({
                       config: configText || '{}',
                       rough,
                       diagramType,
+                      projectKey: currentCloud?.projectKey ?? 'general',
+                      tags: [],
                       ...snapshots
                     });
                     const link = `${window.location.origin}/s/${created.slug}`;
@@ -257,7 +259,8 @@ export function ShareModal({
                   ['img-share', 'Share link (with preview)', urls.edit],
                   ['img-html', 'HTML', `<img src="${urls.png}" alt="${alt}" loading="lazy">`],
                   ['img-md', 'Markdown', `![${currentCloud.title}](${urls.png})`],
-                  ['img-md-edit', 'Markdown + edit link', `[![${currentCloud.title}](${urls.png})](${urls.edit})`]
+                  ['img-md-edit', 'Markdown + edit link', `[![${currentCloud.title}](${urls.png})](${urls.edit})`],
+                  ['img-bo3', 'bo3 shortcode', `[diagram slug="${currentCloud.slug}" caption="${alt}"]`]
                 ];
                 return (
                   <ul className="flex flex-col gap-1.5">

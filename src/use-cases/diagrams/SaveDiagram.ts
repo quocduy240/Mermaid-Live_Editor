@@ -1,5 +1,5 @@
 // src/use-cases/diagrams/SaveDiagram.ts
-import type { Diagram, DiagramDraft } from '../../domain/Diagram';
+import { normalizeProjectKey, normalizeTags, type Diagram, type DiagramDraft } from '../../domain/Diagram';
 import { Slug } from '../../domain/Slug';
 import type { BlobStore, Clock, DiagramCache, DiagramRepository, IdGenerator } from '../ports';
 import { prepareSnapshots, writeSnapshots } from './snapshots';
@@ -27,6 +27,8 @@ export class SaveDiagram {
       config: draft.config,
       rough: draft.rough,
       ...(draft.diagramType ? { diagramType: draft.diagramType } : {}),
+      projectKey: normalizeProjectKey(draft.projectKey),
+      tags: normalizeTags(draft.tags),
       ...keys,
       version: 1,
       createdAt: now,

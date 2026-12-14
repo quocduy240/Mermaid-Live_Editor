@@ -4,6 +4,9 @@ export default {
   testEnvironment: 'node',
   extensionsToTreatAsEsm: ['.ts'],
   testMatch: ['<rootDir>/src/**/*.spec.ts'],
+  moduleNameMapper: {
+    '^cloudflare:workers$': '<rootDir>/src/use-cases/__fixtures__/cloudflareWorkersMock.ts'
+  },
   transform: {
     '^.+\\.ts$': [
       '@swc/jest',

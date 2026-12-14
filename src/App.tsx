@@ -158,7 +158,7 @@ export default function App() {
   }, []);
 
   const linkCloud = useCallback((record: CloudDiagramRecord) => {
-    setCurrentCloud({ slug: record.slug, title: record.title });
+    setCurrentCloud({ slug: record.slug, title: record.title, projectKey: record.projectKey });
   }, []);
 
   /** Applies AI output: keeps the previous version in History and renders in strict mode. */

@@ -10,17 +10,19 @@ import {
   KeyRound,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   UploadCloud,
   X
 } from 'lucide-react';
-import type { CloudDiagramRecord } from '../shared/cloudContracts';
+import { PROJECT_OPTIONS, type CloudDiagramRecord } from '../shared/cloudContracts';
 import type { DiagramState } from '../types/diagram';
 import {
   deleteCloudDiagram,
   fetchCloudDiagrams,
   imageUrls,
+  restoreCloudDiagram,
   saveCloudDiagram,
   updateCloudDiagram
 } from '../utils/cloudApi';
@@ -29,6 +31,7 @@ import { buildCloudSnapshots } from '../utils/snapshot';
 export interface CloudLink {
   slug: string;
   title: string;
+  projectKey?: string;
 }
 
 dayjs.extend(relativeTime);
@@ -65,7 +68,10 @@ export function CloudLibraryPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
+  const [projectKey, setProjectKey] = useState<string>('general');
+  const [projectFilter, setProjectFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [lastDeleted, setLastDeleted] = useState<{ slug: string; title: string } | null>(null);
 
   const loadList = useCallback(async () => {
     if (!hasToken) {
@@ -76,14 +82,14 @@ export function CloudLibraryPanel({
     setLoading(true);
     setError(null);
     try {
-      const items = await fetchCloudDiagrams();
+      const items = await fetchCloudDiagrams(projectFilter);
       setDiagrams(items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load cloud library');
     } finally {
       setLoading(false);
     }
-  }, [hasToken]);
+  }, [hasToken, projectFilter]);
 
   useEffect(() => {
     void loadList();
@@ -91,7 +97,10 @@ export function CloudLibraryPanel({
 
   useEffect(() => {
     setTitle(currentCloud?.title ?? '');
-  }, [currentCloud?.slug, currentCloud?.title]);
+    if (currentCloud?.projectKey) {
+      setProjectKey(currentCloud.projectKey);
+    }
+  }, [currentCloud?.slug, currentCloud?.title, currentCloud?.projectKey]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -100,6 +109,7 @@ export function CloudLibraryPanel({
       (item) =>
         item.title.toLowerCase().includes(q) ||
         item.slug.toLowerCase().includes(q) ||
+        item.projectKey.toLowerCase().includes(q) ||
         (item.diagramType ?? '').toLowerCase().includes(q)
     );
   }, [diagrams, search]);
@@ -124,16 +134,24 @@ export function CloudLibraryPanel({
         config: configText || '{}',
         rough,
         diagramType,
+        projectKey,
+        tags: [],
         ...snapshots
       };
       if (mode === 'update' && currentCloud) {
         const updated = await updateCloudDiagram(currentCloud.slug, payload);
-        setDiagrams((prev) => [updated, ...prev.filter((d) => d.slug !== updated.slug)]);
+        setDiagrams((prev) =>
+          projectFilter === 'all' || updated.projectKey === projectFilter
+            ? [updated, ...prev.filter((d) => d.slug !== updated.slug)]
+            : prev.filter((d) => d.slug !== updated.slug)
+        );
         onCloudLinked(updated);
         onNotify(`Updated "${updated.title}" (v${updated.version})`);
       } else {
         const created = await saveCloudDiagram(payload);
-        setDiagrams((prev) => [created, ...prev]);
+        if (projectFilter === 'all' || created.projectKey === projectFilter) {
+          setDiagrams((prev) => [created, ...prev]);
+        }
         onCloudLinked(created);
         onNotify(`Saved "${created.title}" to the cloud`);
       }
@@ -153,9 +171,24 @@ export function CloudLibraryPanel({
     try {
       await deleteCloudDiagram(item.slug);
       setDiagrams((prev) => prev.filter((d) => d.slug !== item.slug));
-      onNotify(`Deleted "${item.title}"`);
+      setLastDeleted({ slug: item.slug, title: item.title });
+      onNotify(`Moved "${item.title}" to trash (embed links stay active)`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Could not delete cloud diagram', 'error');
+    }
+  };
+
+  const handleRestore = async () => {
+    if (!lastDeleted) return;
+    try {
+      const restored = await restoreCloudDiagram(lastDeleted.slug);
+      setLastDeleted(null);
+      if (projectFilter === 'all' || restored.projectKey === projectFilter) {
+        setDiagrams((prev) => [restored, ...prev.filter((d) => d.slug !== restored.slug)]);
+      }
+      onNotify(`Restored "${restored.title}"`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Restore failed', 'error');
     }
   };
 
@@ -220,6 +253,26 @@ export function CloudLibraryPanel({
             <span>{currentCloud ? 'Update' : 'Save'}</span>
           </button>
         </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="cloud-save-project" className="text-[11px] text-slate-500 dark:text-slate-400">
+            Project
+          </label>
+          <select
+            id="cloud-save-project"
+            aria-label="Save to project"
+            value={projectKey}
+            onChange={(e) => setProjectKey(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-[#E0004D] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          >
+            {PROJECT_OPTIONS.map((proj) => (
+              <option key={proj} value={proj}>
+                {proj}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {currentCloud && (
           <button
             type="button"
@@ -232,9 +285,9 @@ export function CloudLibraryPanel({
         )}
       </form>
 
-      {/* Search */}
-      <div className="shrink-0 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-        <div className="relative">
+      {/* Search & Project Filter */}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+        <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
           <input
             type="search"
@@ -245,7 +298,45 @@ export function CloudLibraryPanel({
             className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
         </div>
+        <select
+          aria-label="Filter by project"
+          value={projectFilter}
+          onChange={(e) => setProjectFilter(e.target.value)}
+          className="h-7 shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-700 focus:border-slate-300 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+        >
+          <option value="all">all</option>
+          {PROJECT_OPTIONS.map((proj) => (
+            <option key={proj} value={proj}>
+              {proj}
+            </option>
+          ))}
+        </select>
       </div>
+
+      {/* Soft-delete Undo Bar */}
+      {lastDeleted && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+          <span className="truncate">Deleted &quot;{lastDeleted.title}&quot;</span>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void handleRestore()}
+              className="flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-200/60 dark:text-amber-100 dark:hover:bg-amber-900/50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Restore</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss undo"
+              onClick={() => setLastDeleted(null)}
+              className="rounded p-0.5 text-amber-700 hover:bg-amber-200/60 dark:text-amber-300"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* List */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -305,6 +396,8 @@ export function CloudLibraryPanel({
                         {item.title}
                       </p>
                       <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                        <span className="font-mono text-slate-600 dark:text-slate-300">{item.projectKey}</span>
+                        <span aria-hidden="true">·</span>
                         <span>{item.diagramType ?? 'diagram'}</span>
                         <span aria-hidden="true">·</span>
                         <span>{dayjs(item.updatedAt).fromNow()}</span>

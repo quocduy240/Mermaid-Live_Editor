@@ -71,8 +71,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-export async function fetchCloudDiagrams(): Promise<CloudDiagramRecord[]> {
-  const data = await request<{ diagrams?: CloudDiagramRecord[] }>('/api/diagrams');
+export async function verifyAdminToken(token: string): Promise<boolean> {
+  const trimmed = token.trim();
+  if (!trimmed) return false;
+
+  const response = await fetch('/api/auth/verify', {
+    headers: { Authorization: `Bearer ${trimmed}` }
+  });
+  if (response.status === 401) {
+    return false;
+  }
+  if (!response.ok) {
+    throw new CloudApiError(`Verification failed (${response.status})`, response.status, 'HTTP_ERROR');
+  }
+  return true;
+}
+
+export async function fetchCloudDiagrams(projectKey?: string): Promise<CloudDiagramRecord[]> {
+  const qs =
+    projectKey && projectKey !== 'all' ? `?projectKey=${encodeURIComponent(projectKey)}` : '';
+  const data = await request<{ diagrams?: CloudDiagramRecord[] }>(`/api/diagrams${qs}`);
   return data.diagrams ?? [];
 }
 
@@ -92,8 +110,17 @@ export async function updateCloudDiagram(slug: string, payload: SaveCloudDiagram
   return data.diagram;
 }
 
-export async function deleteCloudDiagram(slug: string): Promise<void> {
-  await request<{ ok: boolean }>(`/api/diagrams/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+export async function deleteCloudDiagram(slug: string, options?: { hard?: boolean }): Promise<void> {
+  const qs = options?.hard ? '?hard=1' : '';
+  await request<{ ok: boolean }>(`/api/diagrams/${encodeURIComponent(slug)}${qs}`, { method: 'DELETE' });
+}
+
+export async function restoreCloudDiagram(slug: string): Promise<CloudDiagramRecord> {
+  const data = await request<{ diagram: CloudDiagramRecord }>(
+    `/api/diagrams/${encodeURIComponent(slug)}/restore`,
+    { method: 'POST' }
+  );
+  return data.diagram;
 }
 
 export async function requestAiDiagram(body: AiDiagramRequestBody): Promise<string> {

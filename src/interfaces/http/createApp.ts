@@ -85,13 +85,19 @@ export function createApp(resolveContainer: (bindings: object) => AppContainer):
     })
   );
 
-  app.get('/api/health', (c) => {
-    const { health } = c.var.container;
-    return c.json({ ok: true, runtime: health.runtime, bindings: health.bindings, ai: health.ai });
+  app.get('/api/health', async (c) => {
+    const { health, checkSchema } = c.var.container;
+    const schemaOk = await checkSchema();
+    return c.json({ ok: true, runtime: health.runtime, bindings: health.bindings, ai: health.ai, schemaOk });
+  });
+
+  app.get('/api/auth/verify', requireAdmin, (c) => {
+    return c.json({ ok: true });
   });
 
   app.get('/api/diagrams', requireAdmin, async (c) => {
-    const diagrams = await c.var.container.listDiagrams.execute();
+    const projectKey = c.req.query('projectKey');
+    const diagrams = await c.var.container.listDiagrams.execute(projectKey ? { projectKey } : undefined);
     return c.json({ diagrams: diagrams.map(toRecord) });
   });
 
@@ -113,8 +119,14 @@ export function createApp(resolveContainer: (bindings: object) => AppContainer):
   });
 
   app.delete('/api/diagrams/:slug', requireAdmin, limitWrites, async (c) => {
-    await c.var.container.deleteDiagram.execute(c.req.param('slug'));
+    const hard = c.req.query('hard') === '1';
+    await c.var.container.deleteDiagram.execute(c.req.param('slug'), { hard });
     return c.json({ ok: true });
+  });
+
+  app.post('/api/diagrams/:slug/restore', requireAdmin, limitWrites, async (c) => {
+    const diagram = await c.var.container.restoreDiagram.execute(c.req.param('slug'));
+    return c.json({ diagram: toRecord(diagram) });
   });
 
   app.post('/api/ai/diagram', requireAdmin, async (c) => {

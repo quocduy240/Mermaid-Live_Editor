@@ -1,19 +1,23 @@
 // src/infrastructure/node/localStores.ts
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Diagram } from '../../domain/Diagram';
+import { DEFAULT_PROJECT_KEY, type Diagram } from '../../domain/Diagram';
 import type { BlobStore, DiagramCache, DiagramRepository, RateLimiter, StoredBlob } from '../../use-cases/ports';
 
 type LegacyRecord = Partial<Diagram> & { r2SvgKey?: string; r2PngKey?: string; r2OgKey?: string };
 
 function normalize(raw: LegacyRecord): Diagram {
-  const { r2SvgKey, r2PngKey, r2OgKey: _legacyOg, ...rest } = raw;
+  const { r2SvgKey, r2PngKey, r2OgKey, ...rest } = raw;
   const svgKey = rest.svgKey ?? r2SvgKey;
   const pngKey = rest.pngKey ?? r2PngKey;
+  const ogKey = rest.ogKey ?? r2OgKey;
   return {
     ...(rest as Diagram),
+    projectKey: rest.projectKey || DEFAULT_PROJECT_KEY,
+    tags: Array.isArray(rest.tags) ? rest.tags : [],
     ...(svgKey ? { svgKey } : {}),
     ...(pngKey ? { pngKey } : {}),
+    ...(ogKey ? { ogKey } : {}),
     version: rest.version ?? 1
   };
 }
@@ -36,9 +40,12 @@ export class FileDiagramRepository implements DiagramRepository {
     await fs.writeFile(this.file, JSON.stringify(items, null, 2), 'utf8');
   }
 
-  async list(limit: number): Promise<Diagram[]> {
+  async list(limit: number, projectKey?: string): Promise<Diagram[]> {
     const all = await this.readAll();
-    return all.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+    return all
+      .filter((d) => d.deletedAt === undefined && (!projectKey || d.projectKey === projectKey))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, limit);
   }
 
   async findBySlug(slug: string): Promise<Diagram | null> {
@@ -56,9 +63,41 @@ export class FileDiagramRepository implements DiagramRepository {
     await this.writeAll(all.map((d) => (d.slug === diagram.slug ? diagram : d)));
   }
 
+  async softDelete(slug: string, deletedAt: number): Promise<boolean> {
+    const all = await this.readAll();
+    let changed = false;
+    const next = all.map((d) => {
+      if (d.slug !== slug) return d;
+      changed = true;
+      return { ...d, deletedAt: d.deletedAt ?? deletedAt };
+    });
+    if (changed) {
+      await this.writeAll(next);
+    }
+    return changed;
+  }
+
+  async restore(slug: string, updatedAt: number): Promise<Diagram | null> {
+    const all = await this.readAll();
+    let restored: Diagram | null = null;
+    const next = all.map((d) => {
+      if (d.slug !== slug) return d;
+      const { deletedAt: _deleted, ...rest } = d;
+      restored = { ...rest, updatedAt };
+      return restored;
+    });
+    if (!restored) return null;
+    await this.writeAll(next);
+    return restored;
+  }
+
   async delete(slug: string): Promise<void> {
     const all = await this.readAll();
     await this.writeAll(all.filter((d) => d.slug !== slug));
+  }
+
+  async checkSchema(): Promise<boolean> {
+    return true;
   }
 }
 

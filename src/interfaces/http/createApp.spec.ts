@@ -9,6 +9,7 @@ import { GetDiagram } from '../../use-cases/diagrams/GetDiagram';
 import { GetDiagramImage } from '../../use-cases/diagrams/GetDiagramImage';
 import { ListDiagrams } from '../../use-cases/diagrams/ListDiagrams';
 import { ResolveShortLink } from '../../use-cases/diagrams/ResolveShortLink';
+import { RestoreDiagram } from '../../use-cases/diagrams/RestoreDiagram';
 import { SaveDiagram } from '../../use-cases/diagrams/SaveDiagram';
 import { UpdateDiagram } from '../../use-cases/diagrams/UpdateDiagram';
 import {
@@ -66,13 +67,15 @@ function setup(
     getDiagram,
     saveDiagram: new SaveDiagram(repo, cache, blobs, fixedClock(), fixedIds),
     updateDiagram: new UpdateDiagram(repo, cache, blobs, fixedClock()),
-    deleteDiagram: new DeleteDiagram(repo, cache, blobs),
+    deleteDiagram: new DeleteDiagram(repo, cache, blobs, fixedClock()),
+    restoreDiagram: new RestoreDiagram(repo, cache, fixedClock()),
     resolveShortLink: new ResolveShortLink(getDiagram),
     getDiagramImage: new GetDiagramImage(getDiagram, blobs),
     authorizeAdmin: new AuthorizeAdmin(new TokenAuthVerifier(TOKEN)),
     enforceRateLimit: rate,
     requestDiagramFromAi: new RequestDiagramFromAi(ai, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
     suggestVisuals: new SuggestVisuals(suggester, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
+    checkSchema: () => (repo.checkSchema ? repo.checkSchema() : Promise.resolve(true)),
     health: { runtime: 'local-dev', bindings: { d1: true, kv: true, r2: true }, ai: true },
     logger,
     writeLimitPerMinute: 60
@@ -278,5 +281,92 @@ describe('week 2: share page, OG image and visual suggestions', () => {
       body: JSON.stringify({ sourceText: 'Quy trình nấu gạo lứt gồm bốn bước' })
     });
     expect(res.status).toBe(422);
+  });
+});
+
+describe('provider contract: health schemaOk, auth verify, projectKey, soft delete & restore', () => {
+  it('exposes schemaOk in /api/health and verifies tokens on /api/auth/verify', async () => {
+    const repo = fakeRepo();
+    repo.checkSchema.mockResolvedValueOnce(false);
+    const { app } = setup({ repo });
+
+    const healthFail = await app.request('/api/health');
+    expect(healthFail.status).toBe(200);
+    expect(await healthFail.json()).toMatchObject({ ok: true, schemaOk: false });
+
+    expect((await app.request('/api/auth/verify')).status).toBe(401);
+    const okRes = await app.request('/api/auth/verify', { headers: auth });
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ ok: true });
+  });
+
+  it('filters diagrams by projectKey and preserves embed images across soft delete until hard delete', async () => {
+    const d1 = makeDiagram({
+      slug: 'bo3-thuc-don-111111',
+      title: 'Thực đơn Bộ 3',
+      projectKey: 'bo3dinhduong',
+      pngKey: 'png/bo3-thuc-don-111111.png'
+    });
+    const d2 = makeDiagram({
+      slug: 'chung-222222',
+      title: 'Sơ đồ chung',
+      projectKey: 'general'
+    });
+    const repo = fakeRepo([d1, d2]);
+    const cache = fakeCache();
+    const blobs = fakeBlobs({
+      'png/bo3-thuc-don-111111.png': { body: PNG_BYTES, contentType: 'image/png' },
+      'snapshots/checkout-flow-abc123.svg': { body: '<svg/>', contentType: 'image/svg+xml' }
+    });
+    const logger = silentLogger();
+    const rate = new EnforceRateLimit(allowAll);
+    const getDiagram = new GetDiagram(repo, cache);
+    const ai: DiagramAi = { generate: async () => 'flowchart TD\nA-->B', repair: async () => 'flowchart TD\nA-->B' };
+    const container: AppContainer = {
+      listDiagrams: new ListDiagrams(repo),
+      getDiagram,
+      saveDiagram: new SaveDiagram(repo, cache, blobs, fixedClock(), fixedIds),
+      updateDiagram: new UpdateDiagram(repo, cache, blobs, fixedClock()),
+      deleteDiagram: new DeleteDiagram(repo, cache, blobs, fixedClock()),
+      restoreDiagram: new RestoreDiagram(repo, cache, fixedClock()),
+      resolveShortLink: new ResolveShortLink(getDiagram),
+      getDiagramImage: new GetDiagramImage(getDiagram, blobs),
+      authorizeAdmin: new AuthorizeAdmin(new TokenAuthVerifier(TOKEN)),
+      enforceRateLimit: rate,
+      requestDiagramFromAi: new RequestDiagramFromAi(ai, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
+      suggestVisuals: new SuggestVisuals({ suggest: async () => '{"suggestions":[]}' }, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
+      checkSchema: () => repo.checkSchema(),
+      health: { runtime: 'local-dev', bindings: { d1: true, kv: true, r2: true }, ai: true },
+      logger,
+      writeLimitPerMinute: 60
+    };
+    const app = createApp(() => container);
+
+    const listBo3 = await app.request('/api/diagrams?projectKey=bo3dinhduong', { headers: auth });
+    expect(listBo3.status).toBe(200);
+    const listBody = (await listBo3.json()) as { diagrams: Array<{ slug: string; projectKey: string }> };
+    expect(listBody.diagrams.map((d) => d.slug)).toEqual(['bo3-thuc-don-111111']);
+
+    // Soft delete hides from list, yet /i/<slug>.png continues serving
+    const softDel = await app.request(`/api/diagrams/${d1.slug}`, { method: 'DELETE', headers: auth });
+    expect(softDel.status).toBe(200);
+    const afterSoft = (await (await app.request('/api/diagrams?projectKey=bo3dinhduong', { headers: auth })).json()) as {
+      diagrams: unknown[];
+    };
+    expect(afterSoft.diagrams).toEqual([]);
+    expect((await app.request(`/i/${d1.slug}.png`)).status).toBe(200);
+
+    // Restore brings it back
+    const restoreRes = await app.request(`/api/diagrams/${d1.slug}/restore`, { method: 'POST', headers: auth });
+    expect(restoreRes.status).toBe(200);
+    const afterRestore = (await (await app.request('/api/diagrams?projectKey=bo3dinhduong', { headers: auth })).json()) as {
+      diagrams: Array<{ slug: string }>;
+    };
+    expect(afterRestore.diagrams.map((d) => d.slug)).toEqual(['bo3-thuc-don-111111']);
+
+    // Hard delete removes DB record and R2 image
+    const hardDel = await app.request(`/api/diagrams/${d1.slug}?hard=1`, { method: 'DELETE', headers: auth });
+    expect(hardDel.status).toBe(200);
+    expect((await app.request(`/i/${d1.slug}.png`)).status).toBe(404);
   });
 });

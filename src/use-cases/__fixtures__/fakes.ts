@@ -24,6 +24,8 @@ export function makeDiagram(overrides: Partial<Diagram> = {}): Diagram {
     config: '{}',
     rough: false,
     diagramType: 'flowchart',
+    projectKey: 'general',
+    tags: [],
     svgKey: 'snapshots/checkout-flow-abc123.svg',
     version: 1,
     createdAt: 1_000,
@@ -36,7 +38,11 @@ export function fakeRepo(initial: Diagram[] = []) {
   const items = new Map(initial.map((d) => [d.slug, d]));
   return {
     items,
-    list: jest.fn(async (limit: number) => [...items.values()].slice(0, limit)),
+    list: jest.fn(async (limit: number, projectKey?: string) =>
+      [...items.values()]
+        .filter((d) => d.deletedAt === undefined && (!projectKey || d.projectKey === projectKey))
+        .slice(0, limit)
+    ),
     findBySlug: jest.fn(async (slug: string) => items.get(slug) ?? null),
     insert: jest.fn(async (d: Diagram) => {
       items.set(d.slug, d);
@@ -44,9 +50,24 @@ export function fakeRepo(initial: Diagram[] = []) {
     update: jest.fn(async (d: Diagram) => {
       items.set(d.slug, d);
     }),
+    softDelete: jest.fn(async (slug: string, deletedAt: number) => {
+      const existing = items.get(slug);
+      if (!existing) return false;
+      items.set(slug, { ...existing, deletedAt: existing.deletedAt ?? deletedAt });
+      return true;
+    }),
+    restore: jest.fn(async (slug: string, updatedAt: number) => {
+      const existing = items.get(slug);
+      if (!existing) return null;
+      const { deletedAt: _deleted, ...rest } = existing;
+      const next: Diagram = { ...rest, updatedAt };
+      items.set(slug, next);
+      return next;
+    }),
     delete: jest.fn(async (slug: string) => {
       items.delete(slug);
-    })
+    }),
+    checkSchema: jest.fn(async () => true)
   } satisfies DiagramRepository & { items: Map<string, Diagram> };
 }
 

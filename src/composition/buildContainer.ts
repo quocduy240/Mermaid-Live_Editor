@@ -10,6 +10,7 @@ import { GetDiagram } from '../use-cases/diagrams/GetDiagram';
 import { GetDiagramImage } from '../use-cases/diagrams/GetDiagramImage';
 import { ListDiagrams } from '../use-cases/diagrams/ListDiagrams';
 import { ResolveShortLink } from '../use-cases/diagrams/ResolveShortLink';
+import { RestoreDiagram } from '../use-cases/diagrams/RestoreDiagram';
 import { SaveDiagram } from '../use-cases/diagrams/SaveDiagram';
 import { UpdateDiagram } from '../use-cases/diagrams/UpdateDiagram';
 import type { BlobStore, DiagramCache, DiagramRepository, RateLimiter } from '../use-cases/ports';
@@ -50,13 +51,15 @@ export function buildContainer(adapters: Adapters, settings: RuntimeSettings): A
     getDiagram,
     saveDiagram: new SaveDiagram(adapters.repo, adapters.cache, adapters.blobs, clock, ids),
     updateDiagram: new UpdateDiagram(adapters.repo, adapters.cache, adapters.blobs, clock),
-    deleteDiagram: new DeleteDiagram(adapters.repo, adapters.cache, adapters.blobs),
+    deleteDiagram: new DeleteDiagram(adapters.repo, adapters.cache, adapters.blobs, clock),
+    restoreDiagram: new RestoreDiagram(adapters.repo, adapters.cache, clock),
     resolveShortLink: new ResolveShortLink(getDiagram),
     getDiagramImage: new GetDiagramImage(getDiagram, adapters.blobs),
     authorizeAdmin: new AuthorizeAdmin(new TokenAuthVerifier(settings.ADMIN_TOKEN)),
     enforceRateLimit,
     requestDiagramFromAi: new RequestDiagramFromAi(ai, enforceRateLimit, aiLimits, logger),
     suggestVisuals: new SuggestVisuals(ai, enforceRateLimit, aiLimits, logger),
+    checkSchema: () => (adapters.repo.checkSchema ? adapters.repo.checkSchema() : Promise.resolve(true)),
     health: { runtime: adapters.runtime, bindings: adapters.bindings, ai: ai.configured },
     logger,
     writeLimitPerMinute: positiveInt(settings.WRITE_LIMIT_PER_MINUTE, 60)

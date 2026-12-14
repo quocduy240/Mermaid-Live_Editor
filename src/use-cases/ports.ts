@@ -4,11 +4,14 @@ import type { DiagramLanguage, DiagramRequest } from '../domain/DiagramRequest';
 import type { VisualSuggestion } from '../domain/VisualSuggestion';
 
 export interface DiagramRepository {
-  list(limit: number): Promise<Diagram[]>;
+  list(limit: number, projectKey?: string): Promise<Diagram[]>;
   findBySlug(slug: string): Promise<Diagram | null>;
   insert(diagram: Diagram): Promise<void>;
   update(diagram: Diagram): Promise<void>;
+  softDelete(slug: string, deletedAt: number): Promise<boolean>;
+  restore(slug: string, updatedAt: number): Promise<Diagram | null>;
   delete(slug: string): Promise<void>;
+  checkSchema?(): Promise<boolean>;
 }
 
 export interface StoredBlob {

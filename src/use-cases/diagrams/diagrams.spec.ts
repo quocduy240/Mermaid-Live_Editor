@@ -21,6 +21,7 @@ import { GetDiagram } from './GetDiagram';
 import { GetDiagramImage } from './GetDiagramImage';
 import { ListDiagrams } from './ListDiagrams';
 import { ResolveShortLink } from './ResolveShortLink';
+import { RestoreDiagram } from './RestoreDiagram';
 import { SaveDiagram } from './SaveDiagram';
 import { UpdateDiagram } from './UpdateDiagram';
 
@@ -41,12 +42,16 @@ describe('SaveDiagram', () => {
 
     const saved = await useCase.execute({
       ...draft,
+      projectKey: 'bo3dinhduong',
+      tags: ['dinh-duong', 'giam-can'],
       svgSnapshot: '<svg onload="x()"><rect/></svg>',
       pngSnapshot: PNG_BASE64,
       ogSnapshot: PNG_BASE64
     });
 
     expect(saved.slug).toBe('quy-trinh-nau-gao-lut-abc123');
+    expect(saved.projectKey).toBe('bo3dinhduong');
+    expect(saved.tags).toEqual(['dinh-duong', 'giam-can']);
     expect(saved.version).toBe(1);
     expect(saved.createdAt).toBe(42);
     expect(saved.svgKey).toBe('snapshots/quy-trinh-nau-gao-lut-abc123.svg');
@@ -124,27 +129,55 @@ describe('GetDiagram', () => {
   });
 });
 
-describe('DeleteDiagram', () => {
-  it('removes the record, cache entry and both snapshots', async () => {
+describe('DeleteDiagram & RestoreDiagram', () => {
+  it('soft-deletes by default: hides from list and invalidates cache without removing R2 blobs', async () => {
+    const d = makeDiagram({ pngKey: 'png/checkout-flow-abc123.png', projectKey: 'bo3dinhduong' });
+    const repo = fakeRepo([d]);
+    const cache = fakeCache([d]);
+    const blobs = fakeBlobs({
+      [d.svgKey!]: { body: '<svg/>', contentType: 'image/svg+xml' },
+      [d.pngKey!]: { body: new Uint8Array([1]), contentType: 'image/png' }
+    });
+
+    await new DeleteDiagram(repo, cache, blobs, fixedClock(7_000)).execute(d.slug);
+
+    expect(repo.items.get(d.slug)?.deletedAt).toBe(7_000);
+    expect(cache.invalidate).toHaveBeenCalledWith(d.slug);
+    expect(blobs.delete).not.toHaveBeenCalled();
+    expect(await new ListDiagrams(repo).execute()).toEqual([]);
+
+    const restored = await new RestoreDiagram(repo, cache, fixedClock(8_000)).execute(d.slug);
+    expect(restored.deletedAt).toBeUndefined();
+    expect(restored.updatedAt).toBe(8_000);
+    expect(await new ListDiagrams(repo).execute('bo3dinhduong')).toHaveLength(1);
+  });
+
+  it('hard-deletes DB record, cache and R2 blobs when hard=true', async () => {
     const d = makeDiagram({ pngKey: 'png/checkout-flow-abc123.png' });
     const repo = fakeRepo([d]);
     const cache = fakeCache([d]);
     const blobs = fakeBlobs();
-    await new DeleteDiagram(repo, cache, blobs).execute(d.slug);
+    await new DeleteDiagram(repo, cache, blobs).execute(d.slug, { hard: true });
 
     expect(repo.items.has(d.slug)).toBe(false);
     expect(cache.invalidate).toHaveBeenCalledWith(d.slug);
-    expect(blobs.delete).toHaveBeenCalledWith(d.svgKey ?? "");
-    expect(blobs.delete).toHaveBeenCalledWith(d.pngKey ?? "");
+    expect(blobs.delete).toHaveBeenCalledWith(d.svgKey ?? '');
+    expect(blobs.delete).toHaveBeenCalledWith(d.pngKey ?? '');
     expect(blobs.delete).toHaveBeenCalledWith('og/checkout-flow-abc123.png');
   });
 });
 
 describe('ListDiagrams', () => {
-  it('clamps the limit', async () => {
-    const repo = fakeRepo();
+  it('clamps the limit and filters by projectKey when supplied', async () => {
+    const d1 = makeDiagram({ slug: 'a-111111', projectKey: 'bo3dinhduong' });
+    const d2 = makeDiagram({ slug: 'b-222222', projectKey: 'general' });
+    const repo = fakeRepo([d1, d2]);
+
     await new ListDiagrams(repo).execute(10_000);
     expect(repo.list).toHaveBeenCalledWith(200);
+
+    const filtered = await new ListDiagrams(repo).execute('bo3dinhduong');
+    expect(filtered.map((item) => item.slug)).toEqual(['a-111111']);
   });
 });
 
