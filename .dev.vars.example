@@ -1,2 +1,4 @@
 # Local Cloudflare Wrangler variables (copy to .dev.vars for `wrangler dev`)
 ENVIRONMENT=development
+ADMIN_TOKEN=change-me-to-a-long-random-string
+GEMINI_API_KEY=your-gemini-key

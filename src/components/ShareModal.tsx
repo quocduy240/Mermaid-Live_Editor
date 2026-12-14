@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Check, Code2, Copy, Link2, Loader2, Share2, X } from 'lucide-react';
+import { Check, Code2, Copy, Image as ImageIcon, Link2, Loader2, Share2, X } from 'lucide-react';
 import { MERMAID_LOOKS, MERMAID_THEMES } from '../types/diagram';
-import { captureCurrentSvgSnapshot, saveCloudDiagram } from '../utils/cloudApi';
+import type { CloudDiagramRecord } from '../shared/cloudContracts';
+import { imageUrls, saveCloudDiagram } from '../utils/cloudApi';
+import { buildCloudSnapshots } from '../utils/snapshot';
+import type { CloudLink } from './CloudLibraryPanel';
 import { serializeState } from '../utils/serde';
 import { MermaidMark } from './Navbar';
 
@@ -12,6 +15,10 @@ interface ShareModalProps {
   configText: string;
   rough: boolean;
   diagramType?: string;
+  hasToken: boolean;
+  currentCloud: CloudLink | null;
+  onRequestToken: () => void;
+  onCloudLinked: (record: CloudDiagramRecord) => void;
   onNotify: (message: string, variant?: 'success' | 'error') => void;
 }
 
@@ -22,6 +29,10 @@ export function ShareModal({
   configText,
   rough,
   diagramType,
+  hasToken,
+  currentCloud,
+  onRequestToken,
+  onCloudLinked,
   onNotify
 }: ShareModalProps) {
   const parsedConfig = useMemo(() => {
@@ -175,19 +186,25 @@ export function ShareModal({
                 disabled={creatingShort}
                 onClick={async () => {
                   const trimmed = shortTitle.trim() || 'Shared Diagram';
+                  if (!hasToken) {
+                    onRequestToken();
+                    return;
+                  }
                   setCreatingShort(true);
                   try {
+                    const snapshots = await buildCloudSnapshots(code, configText, rough);
                     const created = await saveCloudDiagram({
                       title: trimmed,
                       code,
                       config: configText || '{}',
                       rough,
                       diagramType,
-                      svgSnapshot: captureCurrentSvgSnapshot()
+                      ...snapshots
                     });
                     const link = `${window.location.origin}/s/${created.slug}`;
                     setShortLink(link);
-                    onNotify('Short link created on Cloudflare D1/KV');
+                    onCloudLinked(created);
+                    onNotify('Short link and images created');
                   } catch (err) {
                     onNotify(err instanceof Error ? err.message : 'Short link failed', 'error');
                   } finally {
@@ -218,6 +235,58 @@ export function ShareModal({
                   <span>{copiedKey === 'short' ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
+            )}
+          </div>
+
+          {/* Embed as image (for articles on other websites) */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+              <ImageIcon className="h-4 w-4 text-slate-500" />
+              <span>Embed as image in articles</span>
+            </div>
+            {currentCloud ? (
+              (() => {
+                const urls = imageUrls(currentCloud.slug);
+                const alt = currentCloud.title.replace(/"/g, '&quot;');
+                const items: Array<[string, string, string]> = [
+                  ['img-png', 'PNG URL', urls.png],
+                  ['img-svg', 'SVG URL', urls.svg],
+                  ['img-html', 'HTML', `<img src="${urls.png}" alt="${alt}" loading="lazy">`],
+                  ['img-md', 'Markdown', `![${currentCloud.title}](${urls.png})`],
+                  ['img-md-edit', 'Markdown + edit link', `[![${currentCloud.title}](${urls.png})](${urls.edit})`]
+                ];
+                return (
+                  <ul className="flex flex-col gap-1.5">
+                    {items.map(([key, label, value]) => (
+                      <li key={key} className="flex items-center gap-2">
+                        <span className="w-28 shrink-0 text-[11px] text-slate-500">{label}</span>
+                        <input
+                          type="text"
+                          readOnly
+                          aria-label={label}
+                          value={value}
+                          className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyValue(key, value, label)}
+                          aria-label={`Copy ${label}`}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {copiedKey === key ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        </button>
+                      </li>
+                    ))}
+                    <li className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Images refresh within ~5 minutes after you press Update in the Cloud Library.
+                    </li>
+                  </ul>
+                );
+              })()
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Create a short link above (or save from the Cloud Library) to get stable PNG/SVG URLs for your articles.
+              </p>
             )}
           </div>
 

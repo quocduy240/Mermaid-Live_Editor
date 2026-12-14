@@ -53,15 +53,23 @@ export async function parseMermaid(code: string): Promise<{ diagramType: string 
   };
 }
 
+export type RenderSecurityLevel = 'loose' | 'strict';
+
+/**
+ * `strict` is enforced after the user config so AI-generated or other untrusted
+ * code cannot re-enable click callbacks / HTML injection through the config.
+ */
 export async function renderMermaid(
   config: MermaidConfig,
   code: string,
-  id: string
+  id: string,
+  securityLevel: RenderSecurityLevel = 'loose'
 ): Promise<RenderResult> {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'loose',
-    ...config
+    ...config,
+    ...(securityLevel === 'strict' ? { securityLevel: 'strict' } : {})
   });
   return mermaid.render(id, code);
 }
@@ -76,18 +84,20 @@ export async function renderAndPlaceDiagram({
   config,
   container,
   rough,
-  viewId
+  viewId,
+  securityLevel = 'loose'
 }: {
   code: string;
   config: MermaidConfig;
   container: HTMLDivElement;
   rough: boolean;
   viewId: string;
+  securityLevel?: RenderSecurityLevel;
 }): Promise<PlacedDiagram> {
   const containerSelector = `#${container.id}`;
   delete container.dataset.processed;
 
-  const { svg, bindFunctions, diagramType } = await renderMermaid(config, code, viewId);
+  const { svg, bindFunctions, diagramType } = await renderMermaid(config, code, viewId, securityLevel);
   if (!svg) {
     return { diagramType };
   }
