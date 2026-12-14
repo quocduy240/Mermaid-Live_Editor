@@ -17,6 +17,7 @@ import { PrivacyModal } from './components/PrivacyModal';
 import { ShareModal } from './components/ShareModal';
 import { ToastContainer, type ToastItem } from './components/Toast';
 import { useAiDiagram } from './components/useAiDiagram';
+import { useVisualSuggestions } from './components/useVisualSuggestions';
 import type { CloudDiagramRecord } from './shared/cloudContracts';
 import {
   defaultState,
@@ -27,6 +28,8 @@ import {
   type HistoryType,
   type Point
 } from './types/diagram';
+import { detectEngine } from './domain/DiagramEngine';
+import { checkInfographic } from './infrastructure/browser/infographic';
 import { ADMIN_TOKEN_REQUIRED_EVENT, hasAdminToken } from './utils/cloudApi';
 import { extractErrorMarkers } from './utils/errorHandling';
 import {
@@ -131,6 +134,7 @@ export default function App() {
   /** True while the editor shows AI-generated code the user has not edited yet. */
   const [aiStrict, setAiStrict] = useState(false);
   const ai = useAiDiagram();
+  const visuals = useVisualSuggestions();
 
   const panZoomController = useMemo(() => new PanZoomController(), []);
   const mmdInputRef = useRef<HTMLInputElement>(null);
@@ -267,6 +271,29 @@ export default function App() {
         const msg = jsonErr instanceof Error ? jsonErr.message : 'Invalid JSON configuration';
         setParseError(`Config JSON error: ${msg}`);
         setErrorMarkers(extractErrorMarkers(jsonErr, state.mermaid).markers);
+        return;
+      }
+
+      if (detectEngine(state.code) === 'infographic') {
+        const issue = await checkInfographic(state.code);
+        if (cancelled) return;
+        setDiagramType('infographic');
+        if (issue) {
+          const lineText = state.code.split('\n')[issue.line - 1] ?? '';
+          setParseError(issue.message);
+          setErrorMarkers([
+            {
+              message: issue.message,
+              startLineNumber: issue.line,
+              startColumn: 1,
+              endLineNumber: issue.line,
+              endColumn: lineText.length + 1
+            }
+          ]);
+        } else {
+          setParseError(undefined);
+          setErrorMarkers([]);
+        }
         return;
       }
 
@@ -479,7 +506,7 @@ export default function App() {
               error={activeError}
               errorMarkers={errorMarkers}
               onSaveSnapshot={handleSaveManualSnapshot}
-              onFixWithAi={() => void handleFixWithAi()}
+              onFixWithAi={detectEngine(state.code) === 'mermaid' ? () => void handleFixWithAi() : undefined}
               aiFixing={ai.state.status === 'running'}
             />
 
@@ -633,6 +660,7 @@ export default function App() {
             <div className="fixed inset-y-14 right-0 z-40 w-80 max-w-[90vw] p-3 lg:static lg:inset-auto lg:ml-3 lg:h-full lg:shrink-0 lg:p-0">
               <AiPanel
                 ai={ai}
+                visuals={visuals}
                 hasToken={hasToken}
                 onRequestToken={() => setIsTokenOpen(true)}
                 onApply={applyAiCode}

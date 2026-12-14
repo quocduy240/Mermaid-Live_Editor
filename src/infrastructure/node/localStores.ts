@@ -4,10 +4,10 @@ import path from 'node:path';
 import type { Diagram } from '../../domain/Diagram';
 import type { BlobStore, DiagramCache, DiagramRepository, RateLimiter, StoredBlob } from '../../use-cases/ports';
 
-type LegacyRecord = Partial<Diagram> & { r2SvgKey?: string; r2PngKey?: string };
+type LegacyRecord = Partial<Diagram> & { r2SvgKey?: string; r2PngKey?: string; r2OgKey?: string };
 
 function normalize(raw: LegacyRecord): Diagram {
-  const { r2SvgKey, r2PngKey, ...rest } = raw;
+  const { r2SvgKey, r2PngKey, r2OgKey: _legacyOg, ...rest } = raw;
   const svgKey = rest.svgKey ?? r2SvgKey;
   const pngKey = rest.pngKey ?? r2PngKey;
   return {

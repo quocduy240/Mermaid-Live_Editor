@@ -4,6 +4,7 @@ import { ConsoleLogger, positiveInt, RandomIdGenerator, SystemClock, TokenAuthVe
 import type { AppContainer, HealthInfo } from '../interfaces/http/container';
 import { AuthorizeAdmin, EnforceRateLimit } from '../use-cases/access/AccessControl';
 import { RequestDiagramFromAi } from '../use-cases/ai/RequestDiagramFromAi';
+import { SuggestVisuals } from '../use-cases/ai/SuggestVisuals';
 import { DeleteDiagram } from '../use-cases/diagrams/DeleteDiagram';
 import { GetDiagram } from '../use-cases/diagrams/GetDiagram';
 import { GetDiagramImage } from '../use-cases/diagrams/GetDiagramImage';
@@ -39,6 +40,10 @@ export function buildContainer(adapters: Adapters, settings: RuntimeSettings): A
   const ai = new GeminiDiagramAi({ apiKey: settings.GEMINI_API_KEY, model: settings.GEMINI_MODEL });
   const enforceRateLimit = new EnforceRateLimit(adapters.rateLimiter);
   const getDiagram = new GetDiagram(adapters.repo, adapters.cache);
+  const aiLimits = {
+    perClientPerHour: positiveInt(settings.AI_HOURLY_LIMIT, 20),
+    globalPerDay: positiveInt(settings.AI_DAILY_LIMIT, 200)
+  };
 
   return {
     listDiagrams: new ListDiagrams(adapters.repo),
@@ -50,15 +55,8 @@ export function buildContainer(adapters: Adapters, settings: RuntimeSettings): A
     getDiagramImage: new GetDiagramImage(getDiagram, adapters.blobs),
     authorizeAdmin: new AuthorizeAdmin(new TokenAuthVerifier(settings.ADMIN_TOKEN)),
     enforceRateLimit,
-    requestDiagramFromAi: new RequestDiagramFromAi(
-      ai,
-      enforceRateLimit,
-      {
-        perClientPerHour: positiveInt(settings.AI_HOURLY_LIMIT, 20),
-        globalPerDay: positiveInt(settings.AI_DAILY_LIMIT, 200)
-      },
-      logger
-    ),
+    requestDiagramFromAi: new RequestDiagramFromAi(ai, enforceRateLimit, aiLimits, logger),
+    suggestVisuals: new SuggestVisuals(ai, enforceRateLimit, aiLimits, logger),
     health: { runtime: adapters.runtime, bindings: adapters.bindings, ai: ai.configured },
     logger,
     writeLimitPerMinute: positiveInt(settings.WRITE_LIMIT_PER_MINUTE, 60)

@@ -1,14 +1,18 @@
 // src/components/AiPanel.tsx
-import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, KeyRound, Loader2, Sparkles, Wand2, X } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, Check, Copy, KeyRound, LayoutGrid, Loader2, Sparkles, Wand2, X } from 'lucide-react';
 import { DIAGRAM_KINDS, MAX_SOURCE_LENGTH } from '../domain/DiagramRequest';
-import { renderMermaid } from '../utils/mermaidRenderer';
 import type { AiFormInput, useAiDiagram } from './useAiDiagram';
+import type { useVisualSuggestions } from './useVisualSuggestions';
+import { VisualPreview } from './VisualPreview';
 
 type AiController = ReturnType<typeof useAiDiagram>;
+type VisualsController = ReturnType<typeof useVisualSuggestions>;
+type Mode = 'ideas' | 'diagram';
 
 interface AiPanelProps {
   ai: AiController;
+  visuals: VisualsController;
   hasToken: boolean;
   onRequestToken: () => void;
   onApply: (code: string) => void;
@@ -35,41 +39,8 @@ const PHASE_LABELS = {
   done: 'Done'
 } as const;
 
-let previewCounter = 0;
-
-function AiPreview({ code }: { code: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    previewCounter += 1;
-    const id = `ai-preview-${previewCounter}`;
-    const run = async () => {
-      try {
-        // Untrusted AI output: always strict.
-        const { svg } = await renderMermaid({}, code, id, 'strict');
-        if (!cancelled && ref.current) {
-          ref.current.innerHTML = svg;
-          setFailed(false);
-        }
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [code]);
-
-  if (failed) {
-    return <p className="p-3 text-xs text-rose-600">Preview could not be rendered.</p>;
-  }
-  return <div ref={ref} className="flex max-h-64 items-center justify-center overflow-auto bg-white p-2 [&_svg]:max-h-60 [&_svg]:max-w-full" />;
-}
-
-export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNotify }: AiPanelProps) {
+export function AiPanel({ ai, visuals, hasToken, onRequestToken, onApply, onClose, onNotify }: AiPanelProps) {
+  const [mode, setMode] = useState<Mode>('ideas');
   const [form, setForm] = useState<AiFormInput>({
     sourceText: '',
     kind: 'auto',
@@ -78,7 +49,7 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
     detail: 'normal'
   });
   const { state } = ai;
-  const running = state.status === 'running';
+  const running = state.status === 'running' || visuals.state.status === 'running';
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -86,8 +57,19 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
       onRequestToken();
       return;
     }
-    await ai.generate(form);
+    if (mode === 'ideas') {
+      await visuals.suggest(form.sourceText, form.language);
+    } else {
+      await ai.generate(form);
+    }
   };
+
+  const tabClass = (active: boolean) =>
+    `flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+      active
+        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
+        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+    }`;
 
   const selectClass =
     'w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 focus:border-[#E0004D] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
@@ -125,6 +107,17 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
           </div>
         )}
 
+        <div role="tablist" aria-label="AI mode" className="mx-3 mt-3 flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+          <button type="button" role="tab" aria-selected={mode === 'ideas'} onClick={() => setMode('ideas')} className={tabClass(mode === 'ideas')}>
+            <LayoutGrid className="h-3.5 w-3.5" />
+            3 visual ideas
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'diagram'} onClick={() => setMode('diagram')} className={tabClass(mode === 'diagram')}>
+            <Wand2 className="h-3.5 w-3.5" />
+            One diagram
+          </button>
+        </div>
+
         <form onSubmit={submit} className="flex flex-col gap-2.5 p-3">
           <label htmlFor="ai-source" className="text-xs font-medium text-slate-600 dark:text-slate-300">
             Paste a paragraph, outline or process to visualise
@@ -143,6 +136,7 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
           </div>
 
           <div className="grid grid-cols-2 gap-2">
+            {mode === 'diagram' && (
             <label className="flex flex-col gap-1 text-[11px] text-slate-500">
               Type
               <select
@@ -157,6 +151,8 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
                 ))}
               </select>
             </label>
+            )}
+            {mode === 'diagram' && (
             <label className="flex flex-col gap-1 text-[11px] text-slate-500">
               Detail
               <select
@@ -169,6 +165,7 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
                 <option value="detailed">Detailed (≤ 30)</option>
               </select>
             </label>
+            )}
             <label className="flex flex-col gap-1 text-[11px] text-slate-500">
               Labels
               <select
@@ -180,7 +177,7 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
                 <option value="en">English</option>
               </select>
             </label>
-            {form.kind === 'flowchart' && (
+            {mode === 'diagram' && form.kind === 'flowchart' && (
               <label className="flex flex-col gap-1 text-[11px] text-slate-500">
                 Direction
                 <select
@@ -201,17 +198,55 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
             className="mt-1 flex items-center justify-center gap-1.5 rounded-lg bg-[#E0004D] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C20042] disabled:opacity-50"
           >
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
-            <span>{running ? 'Working…' : 'Generate diagram'}</span>
+            <span>{running ? 'Working…' : mode === 'ideas' ? 'Suggest 3 visuals' : 'Generate diagram'}</span>
           </button>
         </form>
 
-        {running && state.progress && (
+        {mode === 'ideas' && visuals.state.status === 'running' && (
+          <p role="status" className="px-3 text-xs text-slate-500 dark:text-slate-400">
+            Designing visuals and checking that each one renders…
+          </p>
+        )}
+
+        {mode === 'ideas' && visuals.state.status === 'failed' && visuals.state.error && (
+          <div role="alert" className="mx-3 mt-1 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="break-words">{visuals.state.error}</span>
+          </div>
+        )}
+
+        {mode === 'ideas' && visuals.state.status === 'done' && (
+          <ul aria-label="Visual suggestions" className="flex flex-col gap-3 p-3">
+            {visuals.state.items.map((item, index) => (
+              <li key={`${index}-${item.title}`} className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center justify-between border-b border-slate-100 px-2.5 py-1.5 dark:border-slate-800">
+                  <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{item.title}</span>
+                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800">
+                    {item.engine === 'infographic' ? 'Infographic' : item.diagramType}
+                  </span>
+                </div>
+                <VisualPreview code={item.code} height={200} />
+                <div className="border-t border-slate-100 p-2 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => onApply(item.code)}
+                    className="w-full rounded-lg bg-[#E0004D] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C20042]"
+                  >
+                    Use this visual
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {mode === 'diagram' && running && state.progress && (
           <p role="status" className="px-3 text-xs text-slate-500 dark:text-slate-400">
             {PHASE_LABELS[state.progress.phase]} — attempt {state.progress.attempt}/{state.progress.max}
           </p>
         )}
 
-        {state.status === 'failed' && state.error && (
+        {mode === 'diagram' && state.status === 'failed' && state.error && (
           <div role="alert" className="mx-3 mt-1 flex flex-col gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -229,7 +264,7 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
           </div>
         )}
 
-        {state.status === 'done' && state.result && (
+        {mode === 'diagram' && state.status === 'done' && state.result && (
           <div className="m-3 flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-700">
             <div className="flex items-center justify-between border-b border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-500 dark:border-slate-800">
               <span>
@@ -237,7 +272,7 @@ export function AiPanel({ ai, hasToken, onRequestToken, onApply, onClose, onNoti
               </span>
               <Check className="h-3.5 w-3.5 text-emerald-600" />
             </div>
-            <AiPreview code={state.result.code} />
+            <VisualPreview code={state.result.code} />
             <div className="flex items-center gap-1.5 border-t border-slate-100 p-2 dark:border-slate-800">
               <button
                 type="button"

@@ -12,13 +12,14 @@ interface D1DiagramRow {
   diagram_type: string | null;
   r2_svg_key: string | null;
   r2_png_key: string | null;
+  r2_og_key: string | null;
   version: number | null;
   created_at: number;
   updated_at: number;
 }
 
 const COLUMNS =
-  'id, slug, title, code, config, rough, diagram_type, r2_svg_key, r2_png_key, version, created_at, updated_at';
+  'id, slug, title, code, config, rough, diagram_type, r2_svg_key, r2_png_key, r2_og_key, version, created_at, updated_at';
 
 function toDiagram(row: D1DiagramRow): Diagram {
   return {
@@ -31,6 +32,7 @@ function toDiagram(row: D1DiagramRow): Diagram {
     ...(row.diagram_type ? { diagramType: row.diagram_type } : {}),
     ...(row.r2_svg_key ? { svgKey: row.r2_svg_key } : {}),
     ...(row.r2_png_key ? { pngKey: row.r2_png_key } : {}),
+    ...(row.r2_og_key ? { ogKey: row.r2_og_key } : {}),
     version: row.version ?? 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -58,7 +60,7 @@ export class D1DiagramRepository implements DiagramRepository {
 
   async insert(d: Diagram): Promise<void> {
     await this.db
-      .prepare(`INSERT INTO diagrams (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(`INSERT INTO diagrams (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(
         d.id,
         d.slug,
@@ -69,6 +71,7 @@ export class D1DiagramRepository implements DiagramRepository {
         d.diagramType ?? null,
         d.svgKey ?? null,
         d.pngKey ?? null,
+        d.ogKey ?? null,
         d.version,
         d.createdAt,
         d.updatedAt
@@ -80,7 +83,7 @@ export class D1DiagramRepository implements DiagramRepository {
     await this.db
       .prepare(
         `UPDATE diagrams SET title = ?, code = ?, config = ?, rough = ?, diagram_type = ?,
-         r2_svg_key = ?, r2_png_key = ?, version = ?, updated_at = ? WHERE slug = ?`
+         r2_svg_key = ?, r2_png_key = ?, r2_og_key = ?, version = ?, updated_at = ? WHERE slug = ?`
       )
       .bind(
         d.title,
@@ -90,6 +93,7 @@ export class D1DiagramRepository implements DiagramRepository {
         d.diagramType ?? null,
         d.svgKey ?? null,
         d.pngKey ?? null,
+        d.ogKey ?? null,
         d.version,
         d.updatedAt,
         d.slug

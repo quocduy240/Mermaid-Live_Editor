@@ -4,7 +4,13 @@ import { DiagramImageNotFoundError, DiagramNotFoundError } from '../../domain/er
 import type { BlobStore, StoredBlob } from '../ports';
 import type { GetDiagram } from './GetDiagram';
 
-export type ImageFormat = 'svg' | 'png';
+export type ImageFormat = 'svg' | 'png' | 'og';
+
+const KEY_OF: Record<ImageFormat, (slug: string) => string> = {
+  svg: BlobKeys.svg,
+  png: BlobKeys.png,
+  og: BlobKeys.og
+};
 
 export interface DiagramImage {
   blob: StoredBlob;
@@ -19,12 +25,13 @@ export class GetDiagramImage {
 
   async execute(input: { slug: string; format: ImageFormat }): Promise<DiagramImage> {
     let version = 1;
-    let key = input.format === 'svg' ? BlobKeys.svg(input.slug) : BlobKeys.png(input.slug);
+    let key = KEY_OF[input.format](input.slug);
 
     try {
       const diagram = await this.getDiagram.execute(input.slug);
       version = diagram.version;
-      const storedKey = input.format === 'svg' ? diagram.svgKey : diagram.pngKey;
+      const storedKey =
+        input.format === 'svg' ? diagram.svgKey : input.format === 'png' ? diagram.pngKey : diagram.ogKey;
       if (!storedKey) {
         throw new DiagramImageNotFoundError();
       }

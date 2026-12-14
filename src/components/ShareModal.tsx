@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Code2, Copy, Image as ImageIcon, Link2, Loader2, Share2, X } from 'lucide-react';
 import { MERMAID_LOOKS, MERMAID_THEMES } from '../types/diagram';
+import { detectEngine } from '../domain/DiagramEngine';
 import type { CloudDiagramRecord } from '../shared/cloudContracts';
 import { imageUrls, saveCloudDiagram } from '../utils/cloudApi';
 import { buildCloudSnapshots } from '../utils/snapshot';
@@ -192,7 +193,7 @@ export function ShareModal({
                   }
                   setCreatingShort(true);
                   try {
-                    const snapshots = await buildCloudSnapshots(code, configText, rough);
+                    const snapshots = await buildCloudSnapshots(code, configText, rough, trimmed);
                     const created = await saveCloudDiagram({
                       title: trimmed,
                       code,
@@ -248,9 +249,12 @@ export function ShareModal({
               (() => {
                 const urls = imageUrls(currentCloud.slug);
                 const alt = currentCloud.title.replace(/"/g, '&quot;');
+                const isInfographic = detectEngine(code) === 'infographic';
                 const items: Array<[string, string, string]> = [
                   ['img-png', 'PNG URL', urls.png],
-                  ['img-svg', 'SVG URL', urls.svg],
+                  ...(isInfographic ? [] : [['img-svg', 'SVG URL', urls.svg] as [string, string, string]]),
+                  ['img-og', 'Social image (1200×630)', urls.og],
+                  ['img-share', 'Share link (with preview)', urls.edit],
                   ['img-html', 'HTML', `<img src="${urls.png}" alt="${alt}" loading="lazy">`],
                   ['img-md', 'Markdown', `![${currentCloud.title}](${urls.png})`],
                   ['img-md-edit', 'Markdown + edit link', `[![${currentCloud.title}](${urls.png})](${urls.edit})`]
@@ -259,7 +263,7 @@ export function ShareModal({
                   <ul className="flex flex-col gap-1.5">
                     {items.map(([key, label, value]) => (
                       <li key={key} className="flex items-center gap-2">
-                        <span className="w-28 shrink-0 text-[11px] text-slate-500">{label}</span>
+                        <span className="w-32 shrink-0 text-[11px] text-slate-500">{label}</span>
                         <input
                           type="text"
                           readOnly

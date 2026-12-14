@@ -1,5 +1,7 @@
 // src/utils/snapshot.ts
 import type { MermaidConfig } from 'mermaid';
+import { detectEngine } from '../domain/DiagramEngine';
+import { infographicToPngBase64 } from '../infrastructure/browser/infographic';
 import { renderAndPlaceDiagram } from './mermaidRenderer';
 
 export const SNAPSHOT_PNG_WIDTH = 1600;
@@ -116,21 +118,115 @@ export async function svgToPngBase64(
   return canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
 }
 
-/** SVG + PNG snapshots for cloud save/update. Failures degrade to "no snapshot". */
+export const OG_WIDTH = 1200;
+export const OG_HEIGHT = 630;
+const BRAND = '#E0004D';
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load snapshot image'));
+    img.src = src;
+  });
+}
+
+function wrapTitle(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width <= maxWidth || !line) {
+      line = next;
+    } else {
+      lines.push(line);
+      line = word;
+      if (lines.length === maxLines) break;
+    }
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  if (lines.length === maxLines && words.join(' ') !== lines.join(' ')) {
+    let last = lines[maxLines - 1];
+    while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) last = last.slice(0, -1);
+    lines[maxLines - 1] = `${last}…`;
+  }
+  return lines;
+}
+
+/**
+ * 1200x630 Open Graph card: brand bar, title, the diagram fitted below and the
+ * site name. Used by Facebook/Zalo/X previews of /s/<slug> and by articles.
+ */
+export async function composeOgPngBase64(diagramPngBase64: string, title: string, site = window.location.host): Promise<string> {
+  const canvas = document.createElement('canvas');
+  canvas.width = OG_WIDTH;
+  canvas.height = OG_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not initialize 2D canvas context');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, OG_WIDTH, OG_HEIGHT);
+  ctx.fillStyle = BRAND;
+  ctx.fillRect(0, 0, 14, OG_HEIGHT);
+
+  const font = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 44px ${font}`;
+  ctx.textBaseline = 'top';
+  const lines = wrapTitle(ctx, title.trim() || 'Diagram', OG_WIDTH - 120, 2);
+  lines.forEach((l, i) => ctx.fillText(l, 60, 40 + i * 54));
+
+  const top = 40 + lines.length * 54 + 24;
+  const bottom = OG_HEIGHT - 64;
+  const box = { x: 60, y: top, w: OG_WIDTH - 120, h: bottom - top };
+  const img = await loadImage(`data:image/png;base64,${diagramPngBase64}`);
+  const scale = Math.min(box.w / img.width, box.h / img.height, 1.5);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = `500 22px ${font}`;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'right';
+  ctx.fillText(site, OG_WIDTH - 60, OG_HEIGHT - 28);
+
+  return canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
+}
+
+export interface CloudSnapshots {
+  svgSnapshot?: string;
+  pngSnapshot?: string;
+  ogSnapshot?: string;
+}
+
+/**
+ * Snapshots for cloud save/update. Mermaid → SVG (text labels) + PNG + OG.
+ * Infographic → PNG + OG only: AntV draws text with <foreignObject>, which
+ * the server-side SVG sanitizer removes on purpose. Failures degrade gracefully.
+ */
 export async function buildCloudSnapshots(
   code: string,
   configText: string,
-  rough: boolean
-): Promise<{ svgSnapshot?: string; pngSnapshot?: string }> {
+  rough: boolean,
+  title = ''
+): Promise<CloudSnapshots> {
+  const result: CloudSnapshots = {};
   try {
-    const svgSnapshot = await renderSnapshotSvg(code, configText, rough);
-    try {
-      const pngSnapshot = await svgToPngBase64(svgSnapshot);
-      return { svgSnapshot, pngSnapshot };
-    } catch {
-      return { svgSnapshot };
+    if (detectEngine(code) === 'infographic') {
+      result.pngSnapshot = await infographicToPngBase64(code);
+    } else {
+      result.svgSnapshot = await renderSnapshotSvg(code, configText, rough);
+      result.pngSnapshot = await svgToPngBase64(result.svgSnapshot);
     }
   } catch {
-    return {};
+    return result;
   }
+  try {
+    result.ogSnapshot = await composeOgPngBase64(result.pngSnapshot, title);
+  } catch {
+    // OG image is optional
+  }
+  return result;
 }

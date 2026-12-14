@@ -1,6 +1,7 @@
 // src/interfaces/http/container.ts
 import type { AuthorizeAdmin, EnforceRateLimit } from '../../use-cases/access/AccessControl';
 import type { RequestDiagramFromAi } from '../../use-cases/ai/RequestDiagramFromAi';
+import type { SuggestVisuals } from '../../use-cases/ai/SuggestVisuals';
 import type { DeleteDiagram } from '../../use-cases/diagrams/DeleteDiagram';
 import type { GetDiagram } from '../../use-cases/diagrams/GetDiagram';
 import type { GetDiagramImage } from '../../use-cases/diagrams/GetDiagramImage';
@@ -28,6 +29,7 @@ export interface AppContainer {
   authorizeAdmin: AuthorizeAdmin;
   enforceRateLimit: EnforceRateLimit;
   requestDiagramFromAi: RequestDiagramFromAi;
+  suggestVisuals: SuggestVisuals;
   health: HealthInfo;
   logger: Logger;
   writeLimitPerMinute: number;

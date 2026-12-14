@@ -42,7 +42,8 @@ describe('SaveDiagram', () => {
     const saved = await useCase.execute({
       ...draft,
       svgSnapshot: '<svg onload="x()"><rect/></svg>',
-      pngSnapshot: PNG_BASE64
+      pngSnapshot: PNG_BASE64,
+      ogSnapshot: PNG_BASE64
     });
 
     expect(saved.slug).toBe('quy-trinh-nau-gao-lut-abc123');
@@ -50,6 +51,7 @@ describe('SaveDiagram', () => {
     expect(saved.createdAt).toBe(42);
     expect(saved.svgKey).toBe('snapshots/quy-trinh-nau-gao-lut-abc123.svg');
     expect(saved.pngKey).toBe('png/quy-trinh-nau-gao-lut-abc123.png');
+    expect(saved.ogKey).toBe('og/quy-trinh-nau-gao-lut-abc123.png');
     expect(blobs.items.get(saved.svgKey!)?.body).toBe('<svg><rect/></svg>');
     expect(blobs.items.get(saved.pngKey!)?.contentType).toBe('image/png');
     expect(repo.insert).toHaveBeenCalledWith(saved);
@@ -134,6 +136,7 @@ describe('DeleteDiagram', () => {
     expect(cache.invalidate).toHaveBeenCalledWith(d.slug);
     expect(blobs.delete).toHaveBeenCalledWith(d.svgKey ?? "");
     expect(blobs.delete).toHaveBeenCalledWith(d.pngKey ?? "");
+    expect(blobs.delete).toHaveBeenCalledWith('og/checkout-flow-abc123.png');
   });
 });
 

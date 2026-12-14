@@ -33,11 +33,13 @@ export class UpdateDiagram {
       ...(draft.diagramType ? { diagramType: draft.diagramType } : {}),
       svgKey: keys.svgKey ?? existing.svgKey,
       pngKey: keys.pngKey ?? existing.pngKey,
+      ogKey: keys.ogKey ?? existing.ogKey,
       version: existing.version + 1,
       updatedAt: this.clock.now()
     };
     if (!updated.svgKey) delete updated.svgKey;
     if (!updated.pngKey) delete updated.pngKey;
+    if (!updated.ogKey) delete updated.ogKey;
 
     await this.repo.update(updated);
     await this.cache.invalidate(slug);

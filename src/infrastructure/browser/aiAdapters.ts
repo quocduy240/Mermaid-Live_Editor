@@ -1,8 +1,16 @@
 // src/infrastructure/browser/aiAdapters.ts
-import type { DiagramRequest } from '../../domain/DiagramRequest';
-import type { DiagramAi, DiagramValidator, ValidationResult } from '../../use-cases/ports';
-import { requestAiDiagram } from '../../utils/cloudApi';
+import { detectEngine } from '../../domain/DiagramEngine';
+import type { DiagramLanguage, DiagramRequest } from '../../domain/DiagramRequest';
+import type { VisualSuggestion } from '../../domain/VisualSuggestion';
+import type {
+  DiagramAi,
+  DiagramValidator,
+  ValidationResult,
+  VisualSuggestionSource
+} from '../../use-cases/ports';
+import { requestAiDiagram, requestVisualSuggestions } from '../../utils/cloudApi';
 import { parseMermaid, renderMermaid } from '../../utils/mermaidRenderer';
+import { validateInfographic } from './infographic';
 
 /** Browser-side DiagramAi: forwards to POST /api/ai/diagram (the key stays on the server). */
 export class HttpDiagramAiClient implements DiagramAi {
@@ -32,5 +40,21 @@ export class MermaidValidator implements DiagramValidator {
       const message = error instanceof Error ? error.message : String(error);
       return { ok: false, error: message.slice(0, 1_000) };
     }
+  }
+}
+
+/** Picks the Mermaid or AntV validator from the code itself. */
+export class EngineAwareValidator implements DiagramValidator {
+  constructor(private readonly mermaid: DiagramValidator = new MermaidValidator()) {}
+
+  async validate(code: string): Promise<ValidationResult> {
+    return detectEngine(code) === 'infographic' ? validateInfographic(code) : this.mermaid.validate(code);
+  }
+}
+
+/** Browser-side source for "Napkin mode": POST /api/ai/visuals. */
+export class HttpVisualSuggestionSource implements VisualSuggestionSource {
+  async suggest(input: { sourceText: string; language: DiagramLanguage }): Promise<VisualSuggestion[]> {
+    return requestVisualSuggestions(input);
   }
 }
