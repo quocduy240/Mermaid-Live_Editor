@@ -12,11 +12,15 @@
     "cf:dev": "vite build && wrangler dev",
     "cf:migrate:local": "wrangler d1 migrations apply mermaidliveeditor-db --local",
     "cf:migrate:remote": "wrangler d1 migrations apply mermaidliveeditor-db --remote",
-    "cf:deploy": "vite build && wrangler deploy"
+    "cf:deploy": "vite build && wrangler deploy",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:legacy": "tsx --test src/**/*.test.ts",
+    "test:all": "npm test && npm run test:legacy"
   },
   "dependencies": {
     "@cloudflare/workers-types": "^5.20261211.1",
     "@google/genai": "^2.4.0",
+    "@hono/node-server": "^2.1.12",
     "@mermaid-js/examples": "^2.1.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/pako": "^2.0.4",
@@ -41,14 +45,18 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@swc/core": "^1.16.30",
+    "@swc/jest": "^0.2.39",
+    "@types/express": "^4.17.21",
+    "@types/jest": "^30.0.0",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "jest": "^30.5.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

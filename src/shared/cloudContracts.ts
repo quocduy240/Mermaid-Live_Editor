@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import { InvalidSvgError } from '../domain/errors';
+import { SafeSvg } from '../domain/SafeSvg';
+import { SLUG_PATTERN, Slug } from '../domain/Slug';
 
-export const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{2,47}$/;
+export const SLUG_REGEX = SLUG_PATTERN;
 
 export const SaveCloudDiagramSchema = z.object({
   title: z.string().trim().min(1, 'Diagram title is required').max(120),
@@ -18,7 +21,9 @@ export const SaveCloudDiagramSchema = z.object({
     }, 'Config must be valid JSON'),
   rough: z.boolean().default(false),
   diagramType: z.string().trim().max(64).optional(),
-  svgSnapshot: z.string().max(2_000_000).optional()
+  svgSnapshot: z.string().max(2_000_000).optional(),
+  /** Base64 PNG (no data: prefix), max 5 MB once decoded. */
+  pngSnapshot: z.string().max(7_000_000).optional()
 });
 
 export type SaveCloudDiagramInput = z.infer<typeof SaveCloudDiagramSchema>;
@@ -32,6 +37,8 @@ export interface CloudDiagramRecord {
   rough: boolean;
   diagramType?: string;
   r2SvgKey?: string;
+  r2PngKey?: string;
+  version: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -47,22 +54,39 @@ export interface CloudHealthResponse {
 }
 
 export function sanitizeSlug(input: string): string {
-  const base = input
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 24);
-  const suffix = Math.random().toString(36).slice(2, 8);
-  return `${base || 'diagram'}-${suffix}`;
+  return Slug.fromTitle(input, Math.random().toString(36).slice(2, 8));
 }
 
+/** @deprecated use `SafeSvg.from` from the domain layer. Kept for backwards compatibility. */
 export function sanitizeSvgForStorage(rawSvg: string): string | null {
-  const trimmed = rawSvg.trim();
-  if (!trimmed.startsWith('<svg') && !trimmed.startsWith('<?xml')) {
-    return null;
+  try {
+    return SafeSvg.from(rawSvg).value;
+  } catch (error) {
+    if (error instanceof InvalidSvgError) return null;
+    throw error;
   }
-  // Strip executable script tags and inline event handlers before storing in R2
-  return trimmed
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
 }
+
+export interface ApiErrorBody {
+  error: { code: string; message: string };
+}
+
+export const AiDiagramRequestSchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('generate'),
+    request: z.object({
+      sourceText: z.string(),
+      kind: z.string().optional(),
+      direction: z.string().optional(),
+      language: z.string().optional(),
+      detail: z.string().optional()
+    })
+  }),
+  z.object({
+    mode: z.literal('repair'),
+    code: z.string().max(20_000),
+    error: z.string().max(5_000)
+  })
+]);
+
+export type AiDiagramRequestBody = z.infer<typeof AiDiagramRequestSchema>;

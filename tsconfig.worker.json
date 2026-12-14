@@ -3,12 +3,33 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022"],
-    "types": ["@cloudflare/workers-types"],
+    "lib": [
+      "ES2022"
+    ],
+    "types": [
+      "@cloudflare/workers-types"
+    ],
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/worker/**/*.ts", "src/shared/**/*.ts", "src/utils/serde.ts", "src/types/diagram.ts"],
-  "exclude": ["**/*.test.ts"]
+  "include": [
+    "src/worker/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/utils/serde.ts",
+    "src/types/diagram.ts",
+    "src/domain/**/*.ts",
+    "src/use-cases/**/*.ts",
+    "src/interfaces/**/*.ts",
+    "src/infrastructure/common/**/*.ts",
+    "src/infrastructure/cloudflare/**/*.ts",
+    "src/infrastructure/gemini/**/*.ts",
+    "src/composition/buildContainer.ts",
+    "src/composition/worker.ts"
+  ],
+  "exclude": [
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/__fixtures__/**"
+  ]
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionsPanel } from './components/ActionsPanel';
-import { CloudLibraryPanel } from './components/CloudLibraryPanel';
+import { AdminTokenModal } from './components/AdminTokenModal';
+import { AiPanel } from './components/AiPanel';
+import { CloudLibraryPanel, type CloudLink } from './components/CloudLibraryPanel';
 import { CodeEditor } from './components/CodeEditor';
 import { DiagramPreview } from './components/DiagramPreview';
 import {
@@ -14,6 +16,8 @@ import { PresetPanel } from './components/PresetPanel';
 import { PrivacyModal } from './components/PrivacyModal';
 import { ShareModal } from './components/ShareModal';
 import { ToastContainer, type ToastItem } from './components/Toast';
+import { useAiDiagram } from './components/useAiDiagram';
+import type { CloudDiagramRecord } from './shared/cloudContracts';
 import {
   defaultState,
   type DiagramState,
@@ -23,6 +27,7 @@ import {
   type HistoryType,
   type Point
 } from './types/diagram';
+import { ADMIN_TOKEN_REQUIRED_EVENT, hasAdminToken } from './utils/cloudApi';
 import { extractErrorMarkers } from './utils/errorHandling';
 import {
   MAX_AUTO_HISTORY_LENGTH,
@@ -119,6 +124,13 @@ export default function App() {
   const [mobileView, setMobileView] = useState<'edit' | 'view'>('edit');
   const [editorWidthPct, setEditorWidthPct] = useState(38);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [isTokenOpen, setIsTokenOpen] = useState(false);
+  const [hasToken, setHasToken] = useState<boolean>(() => hasAdminToken());
+  const [currentCloud, setCurrentCloud] = useState<CloudLink | null>(null);
+  /** True while the editor shows AI-generated code the user has not edited yet. */
+  const [aiStrict, setAiStrict] = useState(false);
+  const ai = useAiDiagram();
 
   const panZoomController = useMemo(() => new PanZoomController(), []);
   const mmdInputRef = useRef<HTMLInputElement>(null);
@@ -133,6 +145,28 @@ export default function App() {
       setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 3000);
   }, []);
+
+  // Any 401 from the API opens the admin token dialog
+  useEffect(() => {
+    const onTokenRequired = () => setIsTokenOpen(true);
+    window.addEventListener(ADMIN_TOKEN_REQUIRED_EVENT, onTokenRequired);
+    return () => window.removeEventListener(ADMIN_TOKEN_REQUIRED_EVENT, onTokenRequired);
+  }, []);
+
+  const linkCloud = useCallback((record: CloudDiagramRecord) => {
+    setCurrentCloud({ slug: record.slug, title: record.title });
+  }, []);
+
+  /** Applies AI output: keeps the previous version in History and renders in strict mode. */
+  const applyAiCode = useCallback(
+    (code: string) => {
+      setManualHistory((prev) => addHistoryEntry(prev, latestStateRef.current, 'manual').next);
+      setState((prev) => ({ ...prev, code, editorMode: 'code', pan: undefined, zoom: undefined }));
+      setAiStrict(true);
+      notify('AI diagram applied — previous version saved to History');
+    },
+    [notify]
+  );
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -329,6 +363,21 @@ export default function App() {
 
   const activeError = parseError ?? renderError;
 
+  const handleFixWithAi = async () => {
+    if (!hasToken) {
+      setIsTokenOpen(true);
+      return;
+    }
+    // Mermaid's parser can accept code that still fails to render, so use whichever error is shown.
+    if (!activeError) return;
+    const fixed = await ai.repair(state.code, activeError);
+    if (fixed) {
+      applyAiCode(fixed.code);
+    } else {
+      notify('AI could not fix this diagram. Open the AI panel for details.', 'error');
+    }
+  };
+
   // Embedded read-only view (?embed=1)
   if (isEmbed) {
     return (
@@ -373,17 +422,29 @@ export default function App() {
         onToggleHistory={() => {
           setIsHistoryOpen((prev) => !prev);
           setIsCloudOpen(false);
+          setIsAiOpen(false);
         }}
         isCloudOpen={isCloudOpen}
         onToggleCloud={() => {
           setIsCloudOpen((prev) => !prev);
           setIsHistoryOpen(false);
+          setIsAiOpen(false);
         }}
+        isAiOpen={isAiOpen}
+        onToggleAi={() => {
+          setIsAiOpen((prev) => !prev);
+          setIsHistoryOpen(false);
+          setIsCloudOpen(false);
+        }}
+        hasToken={hasToken}
+        onOpenToken={() => setIsTokenOpen(true)}
         onOpenShare={() => setIsShareOpen(true)}
         onOpenPrivacy={() => setIsPrivacyOpen(true)}
         onPickFile={() => mmdInputRef.current?.click()}
         onResetDefault={() => {
           setState({ ...defaultState });
+          setCurrentCloud(null);
+          setAiStrict(false);
           notify('Reset to default diagram');
         }}
         mobileView={mobileView}
@@ -409,12 +470,17 @@ export default function App() {
               }
               code={state.code}
               configText={state.mermaid}
-              onChangeCode={(code) => setState((prev) => ({ ...prev, code }))}
+              onChangeCode={(code) => {
+                setAiStrict(false);
+                setState((prev) => ({ ...prev, code }));
+              }}
               onChangeConfig={(mermaid) => setState((prev) => ({ ...prev, mermaid }))}
               diagramType={diagramType}
               error={activeError}
               errorMarkers={errorMarkers}
               onSaveSnapshot={handleSaveManualSnapshot}
+              onFixWithAi={() => void handleFixWithAi()}
+              aiFixing={ai.state.status === 'running'}
             />
 
             <PresetPanel onSelectSample={handleSelectSample} />
@@ -463,6 +529,7 @@ export default function App() {
             onPanZoomChange={handlePanZoomChange}
             onRenderError={setRenderError}
             onNotify={notify}
+            securityLevel={aiStrict ? 'strict' : 'loose'}
           />
 
           {/* Top-right Pan/Zoom Controls */}
@@ -555,6 +622,26 @@ export default function App() {
             </div>
           </>
         )}
+        {/* Optional Collapsible AI Panel */}
+        {isAiOpen && !isFullscreenView && (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setIsAiOpen(false)}
+              className="fixed inset-0 top-14 z-30 bg-slate-950/35 backdrop-blur-xs lg:hidden"
+            />
+            <div className="fixed inset-y-14 right-0 z-40 w-80 max-w-[90vw] p-3 lg:static lg:inset-auto lg:ml-3 lg:h-full lg:shrink-0 lg:p-0">
+              <AiPanel
+                ai={ai}
+                hasToken={hasToken}
+                onRequestToken={() => setIsTokenOpen(true)}
+                onApply={applyAiCode}
+                onClose={() => setIsAiOpen(false)}
+                onNotify={notify}
+              />
+            </div>
+          </>
+        )}
         {/* Optional Collapsible Cloud Library Panel */}
         {isCloudOpen && !isFullscreenView && (
           <>
@@ -569,9 +656,15 @@ export default function App() {
                 configText={state.mermaid}
                 rough={state.rough}
                 diagramType={diagramType}
-                onLoadDiagram={(loaded, loadedTitle) => {
+                hasToken={hasToken}
+                currentCloud={currentCloud}
+                onRequestToken={() => setIsTokenOpen(true)}
+                onCloudLinked={linkCloud}
+                onLoadDiagram={(loaded, record) => {
                   setState({ ...loaded });
-                  notify(`Loaded "${loadedTitle}" from cloud`);
+                  linkCloud(record);
+                  setAiStrict(false);
+                  notify(`Loaded "${record.title}" from cloud`);
                 }}
                 onClose={() => setIsCloudOpen(false)}
                 onNotify={notify}
@@ -598,6 +691,17 @@ export default function App() {
         configText={state.mermaid}
         rough={state.rough}
         diagramType={diagramType}
+        hasToken={hasToken}
+        currentCloud={currentCloud}
+        onRequestToken={() => setIsTokenOpen(true)}
+        onCloudLinked={linkCloud}
+        onNotify={notify}
+      />
+
+      <AdminTokenModal
+        open={isTokenOpen}
+        onClose={() => setIsTokenOpen(false)}
+        onChanged={setHasToken}
         onNotify={notify}
       />
 

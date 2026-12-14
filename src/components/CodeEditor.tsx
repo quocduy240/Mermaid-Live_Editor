@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { AlertTriangle, BookOpen, Code2, Settings, Sparkles } from 'lucide-react';
+import { AlertTriangle, BookOpen, Code2, Loader2, Settings, Sparkles, Wand2 } from 'lucide-react';
 import type { EditorMode, ErrorMarker } from '../types/diagram';
 import { getDiagramDocumentationUrl } from '../utils/diagramTypes';
 import { formatJSON } from '../utils/serde';
@@ -15,6 +15,9 @@ interface CodeEditorProps {
   error?: string;
   errorMarkers: ErrorMarker[];
   onSaveSnapshot: () => void;
+  /** Shown on syntax errors (not JSON config errors) when provided. */
+  onFixWithAi?: () => void;
+  aiFixing?: boolean;
 }
 
 export function CodeEditor({
@@ -27,7 +30,9 @@ export function CodeEditor({
   diagramType,
   error,
   errorMarkers,
-  onSaveSnapshot
+  onSaveSnapshot,
+  onFixWithAi,
+  aiFixing = false
 }: CodeEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -205,9 +210,20 @@ export function CodeEditor({
           className="flex max-h-28 shrink-0 items-start gap-2 overflow-y-auto border-t border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">
+          <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">
             {error}
           </pre>
+          {onFixWithAi && editorMode === 'code' && !error.startsWith('Config JSON error') && (
+            <button
+              type="button"
+              onClick={onFixWithAi}
+              disabled={aiFixing}
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-rose-300 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200 dark:hover:bg-rose-900"
+            >
+              {aiFixing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}
+              <span>{aiFixing ? 'Fixing…' : 'Fix with AI'}</span>
+            </button>
+          )}
         </div>
       )}
     </section>

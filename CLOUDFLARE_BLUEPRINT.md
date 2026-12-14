@@ -8,17 +8,32 @@
 
 ## Architecture
 - **Frontend SPA**: Built with Vite + React (`npm run build` -> `./dist`), served directly by Cloudflare Workers `[assets]` with `single-page-application` routing.
-- **Edge API (`src/worker/index.ts`)**: Hono router handling `/api/*`, `/s/*`, and `/assets/r2/*` via `run_worker_first`:
-  - `GET /api/health` — Binding health check (`DB`, `KV`, `R2`)
-  - `GET /api/diagrams` — Lists saved cloud diagrams from D1
-  - `POST /api/diagrams` — Saves diagram metadata/code to D1, caches in KV, and stores sanitized SVG snapshot in R2
-  - `GET /api/diagrams/:slug` — Reads diagram from KV cache with D1 fallback
-  - `DELETE /api/diagrams/:slug` — Removes diagram from D1, KV, and R2
-  - `GET /s/:slug` — Resolves short link from KV/D1 and redirects to `/#<pako:...>`
-  - `GET /assets/r2/:slug` — Streams stored SVG snapshot from R2 with sandbox CSP
+- **Edge API**: one Hono app (`src/interfaces/http/createApp.ts`) shared by the Worker (`src/worker/index.ts`)
+  and the Node dev server (`server.ts`). Clean Architecture: `src/domain` → `src/use-cases` → `src/interfaces`
+  → `src/infrastructure` + `src/composition`.
+  - `GET /api/health` — runtime, bindings and whether AI is configured
+  - `GET /api/diagrams` — list cloud diagrams (**admin**)
+  - `POST /api/diagrams` — save diagram + SVG/PNG snapshots (**admin**, 60 writes/min/IP)
+  - `GET /api/diagrams/:slug` — read one diagram (public, used by share links)
+  - `PUT /api/diagrams/:slug` — update in place, same slug, `version + 1` (**admin**)
+  - `DELETE /api/diagrams/:slug` — delete record, cache and snapshots (**admin**)
+  - `POST /api/ai/diagram` — Gemini text → Mermaid / repair (**admin**, 20/h/IP, `AI_DAILY_LIMIT`/day)
+  - `GET /s/:slug` — short link → editor
+  - `GET /i/:slug.png`, `GET /i/:slug.svg` — public embeddable images (ETag, CORS, 5 min cache)
+  - `GET /assets/r2/:slug` — legacy SVG URL (kept for old links)
+
+**Admin** = `Authorization: Bearer <ADMIN_TOKEN>`. Errors are always `{ "error": { "code", "message" } }`;
+infrastructure errors are logged and returned as `500 Internal error`.
+
+## Secrets & variables
+```bash
+npx wrangler secret put ADMIN_TOKEN      # random string, 32+ chars
+npx wrangler secret put GEMINI_API_KEY
+```
+`[vars]` in `wrangler.toml`: `GEMINI_MODEL`, `AI_DAILY_LIMIT`, `AI_HOURLY_LIMIT`, `WRITE_LIMIT_PER_MINUTE`.
 
 ## Deploy Commands
-1. Apply D1 schema migration to remote database:
+1. Apply D1 schema migrations to the remote database (includes `0002_version_png.sql`):
    ```bash
    npm run cf:migrate:remote
    ```

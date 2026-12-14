@@ -14,7 +14,8 @@ import {
   darkVariantOf,
   getDefaultTheme,
   isManagedTheme,
-  renderAndPlaceDiagram
+  renderAndPlaceDiagram,
+  type RenderSecurityLevel
 } from '../utils/mermaidRenderer';
 import { PanZoomController } from '../utils/panZoom';
 import { copyPNGToClipboard, downloadMMD, downloadPNG, downloadSVG } from '../utils/export';
@@ -34,6 +35,8 @@ interface DiagramPreviewProps {
   onPanZoomChange: (pan: Point, zoom: number) => void;
   onRenderError: (message: string | undefined) => void;
   onNotify: (message: string, variant?: 'success' | 'error') => void;
+  /** 'strict' while showing untrusted (AI-generated) code. */
+  securityLevel?: RenderSecurityLevel;
 }
 
 export function DiagramPreview({
@@ -50,7 +53,8 @@ export function DiagramPreview({
   panZoomController,
   onPanZoomChange,
   onRenderError,
-  onNotify
+  onNotify,
+  securityLevel = 'loose'
 }: DiagramPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const renderCounterRef = useRef(0);
@@ -89,7 +93,8 @@ export function DiagramPreview({
           config: parsedConfig,
           container: containerRef.current,
           rough,
-          viewId
+          viewId,
+          securityLevel
         });
 
         if (cancelled || renderSeq !== renderCounterRef.current) return;
@@ -119,7 +124,7 @@ export function DiagramPreview({
     return () => {
       cancelled = true;
     };
-  }, [code, configText, rough, isDark, hasError, diagramType, panZoomEnabled]);
+  }, [code, configText, rough, isDark, hasError, diagramType, panZoomEnabled, securityLevel]);
 
   useEffect(() => {
     const closeMenu = () => setContextMenu(null);

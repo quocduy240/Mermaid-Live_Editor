@@ -6,11 +6,13 @@ import {
   ExternalLink,
   FileUp,
   History,
+  KeyRound,
   Menu,
   Moon,
   RotateCcw,
   Share2,
   ShieldCheck,
+  Sparkles,
   Sun
 } from 'lucide-react';
 
@@ -21,6 +23,10 @@ interface NavbarProps {
   onToggleHistory: () => void;
   isCloudOpen: boolean;
   onToggleCloud: () => void;
+  isAiOpen: boolean;
+  onToggleAi: () => void;
+  hasToken: boolean;
+  onOpenToken: () => void;
   onOpenShare: () => void;
   onOpenPrivacy: () => void;
   onPickFile: () => void;
@@ -53,6 +59,10 @@ export function Navbar({
   onToggleHistory,
   isCloudOpen,
   onToggleCloud,
+  isAiOpen,
+  onToggleAi,
+  hasToken,
+  onOpenToken,
   onOpenShare,
   onOpenPrivacy,
   onPickFile,
@@ -165,6 +175,36 @@ export function Navbar({
                   <span>Cloud Library</span>
                 </span>
                 <span className="text-xs text-slate-400">{isCloudOpen ? 'Open' : 'Closed'}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onToggleAi();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center justify-between border-b border-slate-100 px-3.5 py-2.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 text-[#E0004D]" />
+                  <span>AI diagram</span>
+                </span>
+                <span className="text-xs text-slate-400">{isAiOpen ? 'Open' : 'Closed'}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onOpenToken();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center justify-between border-b border-slate-100 px-3.5 py-2.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <span className="flex items-center gap-2.5">
+                  <KeyRound className="h-4 w-4 text-slate-500" />
+                  <span>Admin token</span>
+                </span>
+                <span className="text-xs text-slate-400">{hasToken ? 'Set' : 'Not set'}</span>
               </button>
               <button
                 type="button"
@@ -295,6 +335,34 @@ export function Navbar({
         >
           <Cloud className="h-4 w-4" />
           <span>Cloud</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={isAiOpen}
+          onClick={onToggleAi}
+          className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${
+            isAiOpen
+              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+          }`}
+        >
+          <Sparkles className="h-4 w-4 text-[#E0004D]" />
+          <span>AI</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenToken}
+          aria-label={hasToken ? 'Admin token is set' : 'Set admin token'}
+          title={hasToken ? 'Admin token is set' : 'Set admin token'}
+          className="relative flex items-center justify-center rounded-lg px-2 py-1.5 text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+        >
+          <KeyRound className="h-4 w-4" />
+          <span
+            aria-hidden="true"
+            className={`absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${hasToken ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+          />
         </button>
       </nav>
 

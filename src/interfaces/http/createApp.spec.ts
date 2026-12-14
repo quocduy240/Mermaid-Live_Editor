@@ -1,0 +1,206 @@
+// src/interfaces/http/createApp.spec.ts
+import { describe, expect, it, jest } from '@jest/globals';
+import { TokenAuthVerifier } from '../../infrastructure/common/basics';
+import { AuthorizeAdmin, EnforceRateLimit } from '../../use-cases/access/AccessControl';
+import { RequestDiagramFromAi } from '../../use-cases/ai/RequestDiagramFromAi';
+import { DeleteDiagram } from '../../use-cases/diagrams/DeleteDiagram';
+import { GetDiagram } from '../../use-cases/diagrams/GetDiagram';
+import { GetDiagramImage } from '../../use-cases/diagrams/GetDiagramImage';
+import { ListDiagrams } from '../../use-cases/diagrams/ListDiagrams';
+import { ResolveShortLink } from '../../use-cases/diagrams/ResolveShortLink';
+import { SaveDiagram } from '../../use-cases/diagrams/SaveDiagram';
+import { UpdateDiagram } from '../../use-cases/diagrams/UpdateDiagram';
+import {
+  allowAll,
+  fakeBlobs,
+  fakeCache,
+  fakeRepo,
+  fixedClock,
+  fixedIds,
+  makeDiagram,
+  PNG_BYTES,
+  silentLogger
+} from '../../use-cases/__fixtures__/fakes';
+import type { DiagramAi, DiagramRepository, RateLimiter } from '../../use-cases/ports';
+import type { AppContainer } from './container';
+import { createApp } from './createApp';
+
+const TOKEN = 'secret-token-for-tests-0123456789';
+const auth = { Authorization: `Bearer ${TOKEN}` };
+
+function setup(options: { repo?: DiagramRepository; limiter?: RateLimiter; ai?: DiagramAi } = {}) {
+  const existing = makeDiagram({ version: 2, pngKey: 'png/checkout-flow-abc123.png' });
+  const repo = options.repo ?? fakeRepo([existing]);
+  const cache = fakeCache();
+  const blobs = fakeBlobs({
+    'png/checkout-flow-abc123.png': { body: PNG_BYTES, contentType: 'image/png' },
+    'snapshots/checkout-flow-abc123.svg': { body: '<svg/>', contentType: 'image/svg+xml' }
+  });
+  const logger = silentLogger();
+  const rate = new EnforceRateLimit(options.limiter ?? allowAll);
+  const getDiagram = new GetDiagram(repo, cache);
+  const ai: DiagramAi = options.ai ?? {
+    generate: async () => 'flowchart TD\nA-->B',
+    repair: async () => 'flowchart TD\nA-->B'
+  };
+  const container: AppContainer = {
+    listDiagrams: new ListDiagrams(repo),
+    getDiagram,
+    saveDiagram: new SaveDiagram(repo, cache, blobs, fixedClock(), fixedIds),
+    updateDiagram: new UpdateDiagram(repo, cache, blobs, fixedClock()),
+    deleteDiagram: new DeleteDiagram(repo, cache, blobs),
+    resolveShortLink: new ResolveShortLink(getDiagram),
+    getDiagramImage: new GetDiagramImage(getDiagram, blobs),
+    authorizeAdmin: new AuthorizeAdmin(new TokenAuthVerifier(TOKEN)),
+    enforceRateLimit: rate,
+    requestDiagramFromAi: new RequestDiagramFromAi(ai, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
+    health: { runtime: 'local-dev', bindings: { d1: true, kv: true, r2: true }, ai: true },
+    logger,
+    writeLimitPerMinute: 60
+  };
+  return { app: createApp(() => container), existing, logger, repo };
+}
+
+
+describe('admin protection', () => {
+  it('rejects list, create, update, delete and AI calls without a valid token', async () => {
+    const { app, existing } = setup();
+    const calls: Array<[string, RequestInit]> = [
+      ['/api/diagrams', {}],
+      ['/api/diagrams', { method: 'POST' }],
+      [`/api/diagrams/${existing.slug}`, { method: 'PUT' }],
+      [`/api/diagrams/${existing.slug}`, { method: 'DELETE' }],
+      ['/api/ai/diagram', { method: 'POST' }]
+    ];
+    for (const [path, init] of calls) {
+      const res = await app.request(path, { ...init, headers: { Authorization: 'Bearer wrong' } });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: { code: 'UNAUTHORIZED', message: 'Admin token required' } });
+    }
+  });
+
+  it('keeps reading a single diagram and short links public', async () => {
+    const { app, existing } = setup();
+    expect((await app.request(`/api/diagrams/${existing.slug}`)).status).toBe(200);
+    const redirect = await app.request(`/s/${existing.slug}`);
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get('location')).toMatch(/^\/#pako:/);
+  });
+
+  it('rejects everything when ADMIN_TOKEN is empty', async () => {
+    await expect(new TokenAuthVerifier('').verify('')).resolves.toBe(false);
+    await expect(new TokenAuthVerifier(undefined).verify('anything')).resolves.toBe(false);
+  });
+});
+
+describe('diagram routes', () => {
+  it('creates and updates a diagram keeping the slug', async () => {
+    const { app } = setup({ repo: fakeRepo() });
+    const body = { title: 'Flow', code: 'flowchart TD\nA-->B', config: '{}', rough: false };
+
+    const created = await app.request('/api/diagrams', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect(created.status).toBe(201);
+    const { diagram } = (await created.json()) as { diagram: { slug: string; version: number } };
+    expect(diagram.version).toBe(1);
+
+    const updated = await app.request(`/api/diagrams/${diagram.slug}`, {
+      method: 'PUT',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, title: 'Flow v2' })
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ diagram: { slug: diagram.slug, version: 2, title: 'Flow v2' } });
+  });
+
+  it('returns 400 for invalid payloads', async () => {
+    const { app } = setup();
+    const res = await app.request('/api/diagrams', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: ' ', code: '', config: '{}' })
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
+  });
+
+  it('never leaks infrastructure errors', async () => {
+    const broken = fakeRepo();
+    broken.list.mockRejectedValueOnce(new Error('D1_ERROR: no such table: diagrams'));
+    const { app, logger } = setup({ repo: broken });
+
+    const res = await app.request('/api/diagrams', { headers: auth });
+    const text = await res.text();
+    expect(res.status).toBe(500);
+    expect(text).not.toContain('D1_ERROR');
+    expect(JSON.parse(text)).toEqual({ error: { code: 'INTERNAL', message: 'Internal error' } });
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('returns 429 when the write limit is exhausted', async () => {
+    const { app, existing } = setup({ limiter: { consume: async () => false } });
+    const res = await app.request(`/api/diagrams/${existing.slug}`, { method: 'DELETE', headers: auth });
+    expect(res.status).toBe(429);
+  });
+});
+
+describe('AI route', () => {
+  it('returns sanitised code for a valid request', async () => {
+    const { app } = setup({
+      ai: { generate: async () => '```mermaid\nmindmap\n  root\n```', repair: async () => '' }
+    });
+    const res = await app.request('/api/ai/diagram', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'generate', request: { sourceText: 'Dàn ý bài viết về dinh dưỡng', kind: 'mindmap' } })
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ code: 'mindmap\n  root' });
+  });
+
+  it('maps provider failures to 503 without leaking details', async () => {
+    const generate = jest.fn(async () => {
+      throw new Error('API key not valid: AIzaSecret');
+    });
+    const { app } = setup({ ai: { generate, repair: generate } });
+    const res = await app.request('/api/ai/diagram', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'generate', request: { sourceText: 'Đoạn văn đủ dài để tạo sơ đồ' } })
+    });
+    const text = await res.text();
+    expect(res.status).toBe(503);
+    expect(text).not.toContain('AIza');
+  });
+});
+
+describe('image routes', () => {
+  it('serves PNG with ETag, CORS and supports 304', async () => {
+    const { app, existing } = setup();
+    const res = await app.request(`/i/${existing.slug}.png`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
+    const etag = res.headers.get('etag');
+    expect(etag).toBe('"checkout-flow-abc123-v2-png"');
+    expect(new Uint8Array(await res.arrayBuffer())[0]).toBe(0x89);
+
+    const cached = await app.request(`/i/${existing.slug}.png`, { headers: { 'If-None-Match': etag ?? '' } });
+    expect(cached.status).toBe(304);
+  });
+
+  it('serves SVG with a sandbox CSP and keeps the legacy /assets/r2 URL', async () => {
+    const { app, existing } = setup();
+    for (const path of [`/i/${existing.slug}.svg`, `/assets/r2/${existing.slug}`]) {
+      const res = await app.request(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-security-policy')).toContain('sandbox');
+    }
+  });
+
+  it('returns 404 for unknown images and bad extensions', async () => {
+    const { app } = setup();
+    expect((await app.request('/i/missing-slug.png')).status).toBe(404);
+    expect((await app.request('/i/checkout-flow-abc123.gif')).status).toBe(404);
+  });
+});
+
