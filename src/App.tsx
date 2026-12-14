@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionsPanel } from './components/ActionsPanel';
+import { CloudLibraryPanel } from './components/CloudLibraryPanel';
 import { CodeEditor } from './components/CodeEditor';
 import { DiagramPreview } from './components/DiagramPreview';
 import {
@@ -103,6 +104,7 @@ export default function App() {
   const [errorMarkers, setErrorMarkers] = useState<ErrorMarker[]>([]);
 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isCloudOpen, setIsCloudOpen] = useState(false);
   const [historyMode, setHistoryMode] = useState<HistoryType>('manual');
   const [manualHistory, setManualHistory] = useState<HistoryEntry[]>(() =>
     readHistoryStore(MANUAL_HISTORY_KEY)
@@ -368,7 +370,15 @@ export default function App() {
         isDark={isDark}
         onToggleDark={() => setIsDark((prev) => !prev)}
         isHistoryOpen={isHistoryOpen}
-        onToggleHistory={() => setIsHistoryOpen((prev) => !prev)}
+        onToggleHistory={() => {
+          setIsHistoryOpen((prev) => !prev);
+          setIsCloudOpen(false);
+        }}
+        isCloudOpen={isCloudOpen}
+        onToggleCloud={() => {
+          setIsCloudOpen((prev) => !prev);
+          setIsHistoryOpen(false);
+        }}
         onOpenShare={() => setIsShareOpen(true)}
         onOpenPrivacy={() => setIsPrivacyOpen(true)}
         onPickFile={() => mmdInputRef.current?.click()}
@@ -545,6 +555,30 @@ export default function App() {
             </div>
           </>
         )}
+        {/* Optional Collapsible Cloud Library Panel */}
+        {isCloudOpen && !isFullscreenView && (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setIsCloudOpen(false)}
+              className="fixed inset-0 top-14 z-30 bg-slate-950/35 backdrop-blur-xs lg:hidden"
+            />
+            <div className="fixed inset-y-14 right-0 z-40 w-80 max-w-[90vw] p-3 lg:static lg:inset-auto lg:ml-3 lg:h-full lg:shrink-0 lg:p-0">
+              <CloudLibraryPanel
+                code={state.code}
+                configText={state.mermaid}
+                rough={state.rough}
+                diagramType={diagramType}
+                onLoadDiagram={(loaded, loadedTitle) => {
+                  setState({ ...loaded });
+                  notify(`Loaded "${loadedTitle}" from cloud`);
+                }}
+                onClose={() => setIsCloudOpen(false)}
+                onNotify={notify}
+              />
+            </div>
+          </>
+        )}
       </main>
 
       {/* Hidden File Input for .mmd / .mermaid files */}
@@ -562,6 +596,8 @@ export default function App() {
         onClose={() => setIsShareOpen(false)}
         code={state.code}
         configText={state.mermaid}
+        rough={state.rough}
+        diagramType={diagramType}
         onNotify={notify}
       />
 

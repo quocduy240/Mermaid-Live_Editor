@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Check, Code2, Copy, Share2, X } from 'lucide-react';
+import { Check, Code2, Copy, Link2, Loader2, Share2, X } from 'lucide-react';
 import { MERMAID_LOOKS, MERMAID_THEMES } from '../types/diagram';
+import { captureCurrentSvgSnapshot, saveCloudDiagram } from '../utils/cloudApi';
 import { serializeState } from '../utils/serde';
 import { MermaidMark } from './Navbar';
 
@@ -9,10 +10,20 @@ interface ShareModalProps {
   onClose: () => void;
   code: string;
   configText: string;
+  rough: boolean;
+  diagramType?: string;
   onNotify: (message: string, variant?: 'success' | 'error') => void;
 }
 
-export function ShareModal({ open, onClose, code, configText, onNotify }: ShareModalProps) {
+export function ShareModal({
+  open,
+  onClose,
+  code,
+  configText,
+  rough,
+  diagramType,
+  onNotify
+}: ShareModalProps) {
   const parsedConfig = useMemo(() => {
     try {
       return JSON.parse(configText || '{}') as Record<string, unknown>;
@@ -37,6 +48,9 @@ export function ShareModal({ open, onClose, code, configText, onNotify }: ShareM
   const [showPreview, setShowPreview] = useState(false);
   const [format, setFormat] = useState<'iframe' | 'webComponent'>('iframe');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [shortTitle, setShortTitle] = useState('Shared Diagram');
+  const [shortLink, setShortLink] = useState<string | null>(null);
+  const [creatingShort, setCreatingShort] = useState(false);
 
   const embedUrl = useMemo(() => {
     const mergedConfig = {
@@ -139,6 +153,72 @@ export function ShareModal({ open, onClose, code, configText, onNotify }: ShareM
                 <span>{copiedKey === 'url' ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
+          </div>
+
+          {/* Cloudflare Short Link */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+              <Link2 className="h-4 w-4 text-slate-500" />
+              <span>Cloud Short Link (D1 + KV + R2)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                aria-label="Short link title"
+                placeholder="Diagram title"
+                value={shortTitle}
+                onChange={(e) => setShortTitle(e.target.value)}
+                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                disabled={creatingShort}
+                onClick={async () => {
+                  const trimmed = shortTitle.trim() || 'Shared Diagram';
+                  setCreatingShort(true);
+                  try {
+                    const created = await saveCloudDiagram({
+                      title: trimmed,
+                      code,
+                      config: configText || '{}',
+                      rough,
+                      diagramType,
+                      svgSnapshot: captureCurrentSvgSnapshot()
+                    });
+                    const link = `${window.location.origin}/s/${created.slug}`;
+                    setShortLink(link);
+                    onNotify('Short link created on Cloudflare D1/KV');
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Short link failed', 'error');
+                  } finally {
+                    setCreatingShort(false);
+                  }
+                }}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                {creatingShort ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+                <span>Create Short Link</span>
+              </button>
+            </div>
+            {shortLink && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  aria-label="Generated short link"
+                  value={shortLink}
+                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => copyValue('short', shortLink, 'Short link')}
+                  className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#E0004D] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C20042]"
+                >
+                  {copiedKey === 'short' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedKey === 'short' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="border-t border-slate-100 dark:border-slate-800" />

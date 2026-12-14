@@ -1,0 +1,24 @@
+name = "mermaidliveeditor"
+main = "src/worker/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/s/*", "/assets/r2/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mermaidliveeditor-db"
+database_id = "1d77f060-4682-436d-a8cd-6a536ea71117"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "32fde741317f407dae6b7fcba035d0b6"
+
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "mermaidliveeditor-r2"
