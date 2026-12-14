@@ -1,0 +1,6 @@
+{
+  "name": "Mermaid Live Editor",
+  "description": "Online editor and live previewer for Mermaid flowcharts, sequence diagrams, class diagrams, ER diagrams, Gantt charts, and more.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
