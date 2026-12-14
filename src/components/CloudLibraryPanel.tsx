@@ -117,7 +117,7 @@ export function CloudLibraryPanel({
 
     setSaving(true);
     try {
-      const snapshots = await buildCloudSnapshots(code, configText, rough);
+      const snapshots = await buildCloudSnapshots(code, configText, rough, trimmed);
       const payload = {
         title: trimmed,
         code,

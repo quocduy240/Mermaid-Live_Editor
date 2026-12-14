@@ -1,6 +1,7 @@
 // src/use-cases/ports.ts
 import type { Diagram } from '../domain/Diagram';
-import type { DiagramRequest } from '../domain/DiagramRequest';
+import type { DiagramLanguage, DiagramRequest } from '../domain/DiagramRequest';
+import type { VisualSuggestion } from '../domain/VisualSuggestion';
 
 export interface DiagramRepository {
   list(limit: number): Promise<Diagram[]>;
@@ -49,6 +50,16 @@ export interface IdGenerator {
 export interface DiagramAi {
   generate(request: DiagramRequest): Promise<string>;
   repair(request: DiagramRequest | null, code: string, error: string): Promise<string>;
+}
+
+/** Server side: asks the model for several visual options, returns its raw (JSON) answer. */
+export interface VisualSuggester {
+  suggest(input: { sourceText: string; language: DiagramLanguage }): Promise<string>;
+}
+
+/** Client side: fetches already-sanitised suggestions from the API. */
+export interface VisualSuggestionSource {
+  suggest(input: { sourceText: string; language: DiagramLanguage }): Promise<VisualSuggestion[]>;
 }
 
 export type ValidationResult =

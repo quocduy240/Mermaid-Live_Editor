@@ -15,6 +15,7 @@ export function toRecord(diagram: Diagram): CloudDiagramRecord {
     ...(diagram.diagramType ? { diagramType: diagram.diagramType } : {}),
     ...(diagram.svgKey ? { r2SvgKey: diagram.svgKey } : {}),
     ...(diagram.pngKey ? { r2PngKey: diagram.pngKey } : {}),
+    ...(diagram.ogKey ? { r2OgKey: diagram.ogKey } : {}),
     version: diagram.version,
     createdAt: diagram.createdAt,
     updatedAt: diagram.updatedAt

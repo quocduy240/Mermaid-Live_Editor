@@ -23,7 +23,9 @@ export const SaveCloudDiagramSchema = z.object({
   diagramType: z.string().trim().max(64).optional(),
   svgSnapshot: z.string().max(2_000_000).optional(),
   /** Base64 PNG (no data: prefix), max 5 MB once decoded. */
-  pngSnapshot: z.string().max(7_000_000).optional()
+  pngSnapshot: z.string().max(7_000_000).optional(),
+  /** Base64 1200x630 PNG for Open Graph previews. */
+  ogSnapshot: z.string().max(7_000_000).optional()
 });
 
 export type SaveCloudDiagramInput = z.infer<typeof SaveCloudDiagramSchema>;
@@ -38,6 +40,7 @@ export interface CloudDiagramRecord {
   diagramType?: string;
   r2SvgKey?: string;
   r2PngKey?: string;
+  r2OgKey?: string;
   version: number;
   createdAt: number;
   updatedAt: number;
@@ -90,3 +93,16 @@ export const AiDiagramRequestSchema = z.discriminatedUnion('mode', [
 ]);
 
 export type AiDiagramRequestBody = z.infer<typeof AiDiagramRequestSchema>;
+
+export const AiVisualsRequestSchema = z.object({
+  sourceText: z.string(),
+  language: z.string().optional()
+});
+
+export type AiVisualsRequestBody = z.infer<typeof AiVisualsRequestSchema>;
+
+export interface VisualSuggestionDto {
+  title: string;
+  engine: 'mermaid' | 'infographic';
+  code: string;
+}

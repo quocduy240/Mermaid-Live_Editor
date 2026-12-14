@@ -2,10 +2,11 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { ValidationError } from '../../domain/errors';
-import { AiDiagramRequestSchema, SaveCloudDiagramSchema } from '../../shared/cloudContracts';
+import { AiDiagramRequestSchema, AiVisualsRequestSchema, SaveCloudDiagramSchema } from '../../shared/cloudContracts';
 import type { ImageFormat } from '../../use-cases/diagrams/GetDiagramImage';
 import type { AppContainer } from './container';
 import { toHttpError } from './errorMapper';
+import { renderSharePage } from './sharePage';
 import { toEditorHash, toRecord } from './presenters';
 
 type AppEnv = { Bindings: object; Variables: { container: AppContainer } };
@@ -125,10 +126,26 @@ export function createApp(resolveContainer: (bindings: object) => AppContainer):
     return c.json(result);
   });
 
-  // Short link resolver: unknown slugs go back to the editor home.
+  app.post('/api/ai/visuals', requireAdmin, async (c) => {
+    const parsed = AiVisualsRequestSchema.safeParse(await readJson(c));
+    if (!parsed.success) {
+      throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid AI request');
+    }
+    const suggestions = await c.var.container.suggestVisuals.execute(parsed.data, clientIdOf(c));
+    return c.json({ suggestions });
+  });
+
+  // Short link: a tiny HTML page with Open Graph tags (for Facebook/Zalo previews)
+  // that immediately forwards browsers to the editor. Unknown slugs go home.
   app.get('/s/:slug', async (c) => {
     const diagram = await c.var.container.resolveShortLink.execute(c.req.param('slug'));
-    return c.redirect(diagram ? `/#${toEditorHash(diagram)}` : '/', 302);
+    if (!diagram) {
+      return c.redirect('/', 302);
+    }
+    const origin = new URL(c.req.url).origin;
+    return c.html(renderSharePage(diagram, origin, `/#${toEditorHash(diagram)}`), 200, {
+      'Cache-Control': 'public, max-age=60'
+    });
   });
 
   const serveImage = async (c: AppContext, slug: string, format: ImageFormat, cacheControl: string) => {
@@ -149,18 +166,20 @@ export function createApp(resolveContainer: (bindings: object) => AppContainer):
     return new Response(image.blob.body as BodyInit, { status: 200, headers });
   };
 
-  // Public, embeddable images: /i/<slug>.svg and /i/<slug>.png
+  // Public, embeddable images: /i/<slug>.svg, /i/<slug>.png and /i/<slug>.og.png (1200x630)
   app.get('/i/:file', async (c) => {
-    const match = /^(.+)\.(svg|png)$/i.exec(c.req.param('file'));
-    if (!match) {
-      return c.json({ error: { code: 'IMAGE_NOT_FOUND', message: 'Use /i/<slug>.svg or /i/<slug>.png' } }, 404);
+    const file = c.req.param('file');
+    const og = /^(.+)\.og\.png$/i.exec(file);
+    const match = og ? null : /^(.+)\.(svg|png)$/i.exec(file);
+    if (!og && !match) {
+      return c.json(
+        { error: { code: 'IMAGE_NOT_FOUND', message: 'Use /i/<slug>.svg, /i/<slug>.png or /i/<slug>.og.png' } },
+        404
+      );
     }
-    return serveImage(
-      c,
-      match[1],
-      match[2].toLowerCase() as ImageFormat,
-      'public, max-age=300, stale-while-revalidate=86400'
-    );
+    const slug = og ? og[1] : (match as RegExpExecArray)[1];
+    const format: ImageFormat = og ? 'og' : ((match as RegExpExecArray)[2].toLowerCase() as ImageFormat);
+    return serveImage(c, slug, format, 'public, max-age=300, stale-while-revalidate=86400');
   });
 
   // Legacy SVG snapshot URL kept for links created before /i/.

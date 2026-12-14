@@ -1,8 +1,10 @@
 // src/utils/cloudApi.ts
 import type {
   AiDiagramRequestBody,
+  AiVisualsRequestBody,
   CloudDiagramRecord,
-  SaveCloudDiagramInput
+  SaveCloudDiagramInput,
+  VisualSuggestionDto
 } from '../shared/cloudContracts';
 
 export const ADMIN_TOKEN_KEY = 'mle.adminToken';
@@ -102,10 +104,19 @@ export async function requestAiDiagram(body: AiDiagramRequestBody): Promise<stri
   return data.code;
 }
 
+export async function requestVisualSuggestions(body: AiVisualsRequestBody): Promise<VisualSuggestionDto[]> {
+  const data = await request<{ suggestions: VisualSuggestionDto[] }>('/api/ai/visuals', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  return data.suggestions ?? [];
+}
+
 export function imageUrls(slug: string, origin = window.location.origin) {
   return {
     png: `${origin}/i/${slug}.png`,
     svg: `${origin}/i/${slug}.svg`,
+    og: `${origin}/i/${slug}.og.png`,
     edit: `${origin}/s/${slug}`
   };
 }

@@ -127,6 +127,9 @@ export const getDiagramDocumentationUrl = (
   docsBaseUrl = 'https://mermaid.js.org'
 ): string => {
   const base = docsBaseUrl.replace(/\/+$/, '');
+  if (diagramType === 'infographic') {
+    return 'https://infographic.antv.vision/learn/infographic-syntax';
+  }
   const info = describeDiagram(diagramType);
   if (!info?.docs) {
     return `${base}/intro/`;

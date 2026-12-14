@@ -18,5 +18,6 @@ export class DeleteDiagram {
     await this.cache.invalidate(slug);
     await this.blobs.delete(existing?.svgKey ?? BlobKeys.svg(slug));
     await this.blobs.delete(existing?.pngKey ?? BlobKeys.png(slug));
+    await this.blobs.delete(existing?.ogKey ?? BlobKeys.og(slug));
   }
 }

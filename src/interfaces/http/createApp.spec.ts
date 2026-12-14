@@ -3,6 +3,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { TokenAuthVerifier } from '../../infrastructure/common/basics';
 import { AuthorizeAdmin, EnforceRateLimit } from '../../use-cases/access/AccessControl';
 import { RequestDiagramFromAi } from '../../use-cases/ai/RequestDiagramFromAi';
+import { SuggestVisuals } from '../../use-cases/ai/SuggestVisuals';
 import { DeleteDiagram } from '../../use-cases/diagrams/DeleteDiagram';
 import { GetDiagram } from '../../use-cases/diagrams/GetDiagram';
 import { GetDiagramImage } from '../../use-cases/diagrams/GetDiagramImage';
@@ -21,21 +22,38 @@ import {
   PNG_BYTES,
   silentLogger
 } from '../../use-cases/__fixtures__/fakes';
-import type { DiagramAi, DiagramRepository, RateLimiter } from '../../use-cases/ports';
+import type { DiagramAi, DiagramRepository, RateLimiter, VisualSuggester } from '../../use-cases/ports';
 import type { AppContainer } from './container';
 import { createApp } from './createApp';
 
 const TOKEN = 'secret-token-for-tests-0123456789';
 const auth = { Authorization: `Bearer ${TOKEN}` };
 
-function setup(options: { repo?: DiagramRepository; limiter?: RateLimiter; ai?: DiagramAi } = {}) {
-  const existing = makeDiagram({ version: 2, pngKey: 'png/checkout-flow-abc123.png' });
+function setup(
+  options: { repo?: DiagramRepository; limiter?: RateLimiter; ai?: DiagramAi; suggester?: VisualSuggester } = {}
+) {
+  const existing = makeDiagram({
+    title: 'Quy trình <thanh toán>',
+    version: 2,
+    pngKey: 'png/checkout-flow-abc123.png',
+    ogKey: 'og/checkout-flow-abc123.png'
+  });
   const repo = options.repo ?? fakeRepo([existing]);
   const cache = fakeCache();
   const blobs = fakeBlobs({
     'png/checkout-flow-abc123.png': { body: PNG_BYTES, contentType: 'image/png' },
-    'snapshots/checkout-flow-abc123.svg': { body: '<svg/>', contentType: 'image/svg+xml' }
+    'snapshots/checkout-flow-abc123.svg': { body: '<svg/>', contentType: 'image/svg+xml' },
+    'og/checkout-flow-abc123.png': { body: PNG_BYTES, contentType: 'image/png' }
   });
+  const suggester: VisualSuggester = options.suggester ?? {
+    suggest: async () =>
+      JSON.stringify({
+        suggestions: [
+          { title: 'Các bước', engine: 'infographic', code: 'infographic sequence-steps-simple\ndata\n  items\n    - label A' },
+          { title: 'Lưu đồ', engine: 'mermaid', code: 'flowchart TD\nA-->B' }
+        ]
+      })
+  };
   const logger = silentLogger();
   const rate = new EnforceRateLimit(options.limiter ?? allowAll);
   const getDiagram = new GetDiagram(repo, cache);
@@ -54,6 +72,7 @@ function setup(options: { repo?: DiagramRepository; limiter?: RateLimiter; ai?: 
     authorizeAdmin: new AuthorizeAdmin(new TokenAuthVerifier(TOKEN)),
     enforceRateLimit: rate,
     requestDiagramFromAi: new RequestDiagramFromAi(ai, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
+    suggestVisuals: new SuggestVisuals(suggester, rate, { perClientPerHour: 20, globalPerDay: 200 }, logger),
     health: { runtime: 'local-dev', bindings: { d1: true, kv: true, r2: true }, ai: true },
     logger,
     writeLimitPerMinute: 60
@@ -82,9 +101,14 @@ describe('admin protection', () => {
   it('keeps reading a single diagram and short links public', async () => {
     const { app, existing } = setup();
     expect((await app.request(`/api/diagrams/${existing.slug}`)).status).toBe(200);
-    const redirect = await app.request(`/s/${existing.slug}`);
-    expect(redirect.status).toBe(302);
-    expect(redirect.headers.get('location')).toMatch(/^\/#pako:/);
+    const share = await app.request(`/s/${existing.slug}`);
+    expect(share.status).toBe(200);
+    expect(share.headers.get('content-type')).toContain('text/html');
+  });
+
+  it('rejects /api/ai/visuals without a token', async () => {
+    const { app } = setup();
+    expect((await app.request('/api/ai/visuals', { method: 'POST' })).status).toBe(401);
   });
 
   it('rejects everything when ADMIN_TOKEN is empty', async () => {
@@ -204,3 +228,55 @@ describe('image routes', () => {
   });
 });
 
+
+describe('week 2: share page, OG image and visual suggestions', () => {
+  it('serves /s/<slug> as HTML with escaped Open Graph tags and an editor redirect', async () => {
+    const { app, existing } = setup();
+    const res = await app.request(`http://mermaid.test/s/${existing.slug}`);
+    const html = await res.text();
+
+    expect(html).toContain('<meta property="og:title" content="Quy trình &lt;thanh toán&gt;">');
+    expect(html).toContain(`<meta property="og:image" content="http://mermaid.test/i/${existing.slug}.og.png">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toMatch(/<meta http-equiv="refresh" content="0;url=\/#pako:/);
+    expect(html).toMatch(/location\.replace\("\/#pako:/);
+    expect(html).not.toContain('<thanh');
+  });
+
+  it('still redirects unknown short links home', async () => {
+    const { app } = setup();
+    const res = await app.request('/s/missing-slug');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/');
+  });
+
+  it('serves the OG image at /i/<slug>.og.png', async () => {
+    const { app, existing } = setup();
+    const res = await app.request(`/i/${existing.slug}.og.png`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('etag')).toBe('"checkout-flow-abc123-v2-og"');
+  });
+
+  it('returns suggestions from /api/ai/visuals', async () => {
+    const { app } = setup();
+    const res = await app.request('/api/ai/visuals', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceText: 'Quy trình nấu gạo lứt gồm bốn bước', language: 'vi' })
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { suggestions: Array<{ engine: string }> };
+    expect(body.suggestions.map((s) => s.engine)).toEqual(['infographic', 'mermaid']);
+  });
+
+  it('returns 422 when the AI produced nothing usable', async () => {
+    const { app } = setup({ suggester: { suggest: async () => '{"suggestions":[]}' } });
+    const res = await app.request('/api/ai/visuals', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceText: 'Quy trình nấu gạo lứt gồm bốn bước' })
+    });
+    expect(res.status).toBe(422);
+  });
+});

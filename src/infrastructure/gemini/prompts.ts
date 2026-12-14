@@ -33,3 +33,43 @@ export function repairUserPrompt(code: string, error: string, request: DiagramRe
   const context = request ? `\n\nVăn bản gốc (tham khảo):\n"""\n${request.sourceText}\n"""` : '';
   return `Lỗi parser:\n${error}\n\nMã hiện tại:\n${code}${context}`;
 }
+
+const LANGUAGE_NAME = { vi: 'tiếng Việt', en: 'English' } as const;
+
+export function visualsSystemPrompt(language: 'vi' | 'en', templates: Record<string, readonly string[]>): string {
+  const catalog = Object.entries(templates)
+    .map(([group, names]) => `- ${group}: ${names.join(', ')}`)
+    .join('\n');
+  return `Bạn là nhà thiết kế thông tin (như Napkin.ai). Với đoạn văn được cho, đề xuất ĐÚNG 3 cách minh hoạ KHÁC NHAU.
+Trả về JSON thuần: {"suggestions":[{"title":"...","engine":"mermaid"|"infographic","code":"..."}]}
+- Ít nhất 1 phương án engine "infographic" và ít nhất 1 phương án engine "mermaid".
+- title: tên ngắn (≤ 6 từ) bằng ${LANGUAGE_NAME[language]}, mô tả kiểu hình (vd "Các bước dạng thẻ").
+- Chữ trong hình viết bằng ${LANGUAGE_NAME[language]}, ngắn gọn, chỉ dùng thông tin có trong văn bản.
+
+ENGINE "mermaid" (Mermaid v12): flowchart / mindmap / timeline / sequenceDiagram / quadrantChart / pie.
+- Dòng đầu là loại sơ đồ. ID node chỉ Latin không dấu (n1, n2). Nhãn có ký tự đặc biệt đặt trong "...".
+- Không dùng click, %%{init}%%, style url().
+
+ENGINE "infographic" (AntV Infographic). Dòng đầu: "infographic <template>". CHỈ dùng template trong danh sách:
+${catalog}
+Cú pháp: thụt lề 2 dấu cách, "key value", mảng dùng "- ". Ví dụ:
+infographic sequence-steps-simple
+data
+  title Quy trình nấu gạo lứt
+  items
+    - label Vo gạo
+      desc Rửa nhẹ 2 lần
+    - label Ngâm
+      desc 6–8 tiếng
+Quy tắc dữ liệu theo nhóm:
+- steps, timeline, list, levels: "items" phẳng, mỗi mục có label và desc (desc ≤ 8 từ), 3–7 mục.
+- chart: "items" có label và value (số).
+- compareTwo: đúng 2 mục trong "items", mỗi mục có "children" (2–4 mục con label).
+- swot: đúng 4 mục (Điểm mạnh, Điểm yếu, Cơ hội, Thách thức), mỗi mục có "children".
+- hierarchy: dùng "root" (label + children lồng nhau), không dùng "items".
+Không dùng icon, illus, theme.`;
+}
+
+export function visualsUserPrompt(sourceText: string): string {
+  return `Văn bản:\n"""\n${sourceText}\n"""`;
+}

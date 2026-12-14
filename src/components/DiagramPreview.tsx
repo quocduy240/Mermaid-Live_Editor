@@ -9,6 +9,8 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import { detectEngine } from '../domain/DiagramEngine';
+import { renderInfographic, type RenderedInfographic } from '../infrastructure/browser/infographic';
 import type { DiagramState, Point } from '../types/diagram';
 import {
   darkVariantOf,
@@ -58,6 +60,7 @@ export function DiagramPreview({
 }: DiagramPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const renderCounterRef = useRef(0);
+  const infographicRef = useRef<RenderedInfographic | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [isRendering, setIsRendering] = useState(false);
 
@@ -88,14 +91,33 @@ export function DiagramPreview({
 
         if (!containerRef.current || cancelled) return;
 
-        const { graphDiv } = await renderAndPlaceDiagram({
-          code,
-          config: parsedConfig,
-          container: containerRef.current,
-          rough,
-          viewId,
-          securityLevel
-        });
+        infographicRef.current?.destroy();
+        infographicRef.current = null;
+
+        let graphDiv: SVGSVGElement | undefined;
+        if (detectEngine(code) === 'infographic') {
+          // AntV Infographic: rough/theme toggles don't apply; the syntax has its own theme block.
+          containerRef.current.innerHTML = '';
+          const rendered = await renderInfographic(containerRef.current, code, 0);
+          if (cancelled || renderSeq !== renderCounterRef.current) {
+            rendered.destroy();
+            return;
+          }
+          infographicRef.current = rendered;
+          graphDiv = rendered.svg;
+          graphDiv.setAttribute('width', '100%');
+          graphDiv.setAttribute('height', '100%');
+          graphDiv.style.maxWidth = '100%';
+        } else {
+          ({ graphDiv } = await renderAndPlaceDiagram({
+            code,
+            config: parsedConfig,
+            container: containerRef.current,
+            rough,
+            viewId,
+            securityLevel
+          }));
+        }
 
         if (cancelled || renderSeq !== renderCounterRef.current) return;
 
@@ -125,6 +147,12 @@ export function DiagramPreview({
       cancelled = true;
     };
   }, [code, configText, rough, isDark, hasError, diagramType, panZoomEnabled, securityLevel]);
+
+  useEffect(() => {
+    return () => {
+      infographicRef.current?.destroy();
+    };
+  }, []);
 
   useEffect(() => {
     const closeMenu = () => setContextMenu(null);

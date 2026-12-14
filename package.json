@@ -18,6 +18,7 @@
     "test:all": "npm test && npm run test:legacy"
   },
   "dependencies": {
+    "@antv/infographic": "^0.2.20",
     "@cloudflare/workers-types": "^5.20261211.1",
     "@google/genai": "^2.4.0",
     "@hono/node-server": "^2.1.12",

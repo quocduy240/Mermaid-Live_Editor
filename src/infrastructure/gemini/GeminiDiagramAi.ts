@@ -1,9 +1,17 @@
 // src/infrastructure/gemini/GeminiDiagramAi.ts
 import { GoogleGenAI } from '@google/genai';
-import type { DiagramRequest } from '../../domain/DiagramRequest';
+import type { DiagramLanguage, DiagramRequest } from '../../domain/DiagramRequest';
+import { INFOGRAPHIC_TEMPLATES } from '../../domain/VisualSuggestion';
 import { AiUnavailableError } from '../../domain/errors';
-import type { DiagramAi } from '../../use-cases/ports';
-import { generateSystemPrompt, generateUserPrompt, REPAIR_SYSTEM_PROMPT, repairUserPrompt } from './prompts';
+import type { DiagramAi, VisualSuggester } from '../../use-cases/ports';
+import {
+  generateSystemPrompt,
+  generateUserPrompt,
+  REPAIR_SYSTEM_PROMPT,
+  repairUserPrompt,
+  visualsSystemPrompt,
+  visualsUserPrompt
+} from './prompts';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 
@@ -13,7 +21,7 @@ export interface GeminiOptions {
   timeoutMs?: number;
 }
 
-export class GeminiDiagramAi implements DiagramAi {
+export class GeminiDiagramAi implements DiagramAi, VisualSuggester {
   private readonly client: GoogleGenAI | null;
   private readonly model: string;
   private readonly timeoutMs: number;
@@ -36,7 +44,19 @@ export class GeminiDiagramAi implements DiagramAi {
     return this.call(REPAIR_SYSTEM_PROMPT, repairUserPrompt(code, error, request));
   }
 
-  private async call(systemInstruction: string, prompt: string): Promise<string> {
+  async suggest(input: { sourceText: string; language: DiagramLanguage }): Promise<string> {
+    return this.call(
+      visualsSystemPrompt(input.language, INFOGRAPHIC_TEMPLATES),
+      visualsUserPrompt(input.sourceText),
+      { json: true, temperature: 0.5 }
+    );
+  }
+
+  private async call(
+    systemInstruction: string,
+    prompt: string,
+    options: { json?: boolean; temperature?: number } = {}
+  ): Promise<string> {
     if (!this.client) {
       throw new AiUnavailableError();
     }
@@ -48,7 +68,8 @@ export class GeminiDiagramAi implements DiagramAi {
         contents: prompt,
         config: {
           systemInstruction,
-          temperature: 0.2,
+          temperature: options.temperature ?? 0.2,
+          ...(options.json ? { responseMimeType: 'application/json' } : {}),
           abortSignal: controller.signal
         }
       });
